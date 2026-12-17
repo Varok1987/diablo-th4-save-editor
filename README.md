@@ -1,0 +1,60 @@
+# Diablo: The Hell 4 — Web Save Editor
+
+A 100% client-side, browser-native save archive inspector, character editor, stash manager, socket editor, and item forge for **Diablo: The Hell 4 (v0.869)**.
+
+All Storm MPQ v1 parsing, PKWARE DCL binary decompression/compression, Diablo 1 SHA-0 codec encryption, grid validation, and `CheckStatsSanitizer` checks run locally in your browser — save files never leave your machine.
+
+---
+
+## Features
+
+- **Bit-Exact TH4 Save Engine**: Full browser-native MPQ v1 (`0x68` block/hash tables, 4096B PKWARE DCL sectors), broken Diablo 1 SHA-0 codec (`"xrgyrkj1"`, signed `sar` shift quirk), and lossless round-trip serialization preserving unknown MPQ entries and untouched byte regions.
+- **Hero & Stats Editor**: Edit name, all 31 subclasses, 16 game modes, difficulty unlocks (`0..8`), vendor rank, level, 64-bit XP (with level-band sync), base STR/MAG/DEX/VIT, unspent stat points, fixed-point HP/Mana pools, Gold (with automatic backpack gold pile sync for `CalculateGold`), and 15 permanent masteries.
+- **Live `CheckStatsSanitizer` Guard**: Real-time verification of subclass per-stat caps, `CheckPlrStats` total base-stat sum limits, XP ceilings, HP/Mana limits, gold stack caps, and spell masks — with 1-click **Clamp to Sanitizer-Safe Caps**.
+- **Paperdoll, Bags & 100-Page Stash Vaults**: Interactive 17-slot equipment paperdoll, 4-slot weapon swap, 8-slot belt, `10×7` backpack, `10×7` sigil bag, `10×5` personal stash (`trans`), and 100-page `10×13` shared stash (`spstash`/`mpstash`) with bottom-left anchor grid validation, click-to-move targeting, and 1–100 stash tab unlocker.
+- **Item Inspector, 6-Socket Gem Editor & Sanctuary Forge**: Edit item properties, insert up to 6 Gems (120 gems across 12 families × Grades I–X with active Weapon vs. Armor bonus previews), and spawn from **2,895 Base Items**, **4,297 True Uniques**, **26 Sets (120 pieces)**, **120 Gems**, and **5 Sigils** (including full-set batch spawning and pre-socketing).
+
+---
+
+## Important: Single-Player "Apply Edits in Town" Rule
+
+When a Single-Player save (`.ssv`) is saved mid-dungeon, TH4 stores an active dungeon snapshot inside the MPQ (`game`, `perml*`, `templ*`). Clicking **Load Game** in TH4 loads the hero from `game` rather than `sphero`.
+
+- By default, the editor enables **"Apply edits in Town (strip SP dungeon snapshot)"** on export when SP session files are detected.
+- Stripping `game`, `perml*`, and `templ*` causes TH4 to spawn your edited character cleanly in Town from `sphero` with 100% of your edited stats, gear, stashes, unlocks, perks, and masteries applied immediately.
+- Uncheck the toggle if you want to preserve the raw SP dungeon snapshot verbatim.
+- **Always back up your original `.ssv` before replacing it in your TH4 save folder.**
+
+---
+
+## Local Development & Testing
+
+Requires Node.js (v20+) and npm.
+
+```bash
+npm install
+npm run dev        # Start Vite dev server
+npm run typecheck  # Strict TypeScript check (tsc --noEmit)
+npm test           # Run Vitest unit & real .ssv round-trip suite
+```
+
+---
+
+## Static Hosting Build
+
+`vite.config.ts` is configured with `base: './'` and relative catalog loading (`./data`), so the production bundle in `dist/` deploys directly to **GitHub Pages**, **Cloudflare Pages**, **Vercel**, or any static file server without path configuration:
+
+```bash
+npm run build      # Output static bundle to dist/
+npm run preview    # Preview production bundle locally
+```
+
+---
+
+## Regenerating TH4 Game Catalogs
+
+The static JSON catalogs in `public/data/` (`items.json`, `uniques.json`, `gems.json`, `classes.json`) are extracted statically (read-only, Python 3 stdlib only) from `TH4.exe`:
+
+```bash
+python scripts/export_catalogs.py --exe "E:\Diablo\TH4.exe"
+```

@@ -1,0 +1,439 @@
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
+import {
+  CircleDot,
+  Crown,
+  Footprints,
+  Gem,
+  Hand,
+  Shield,
+  Shirt,
+  Sparkles,
+  Sword,
+  Swords,
+} from 'lucide-react';
+import {
+  FloatingItemTooltip,
+  SocketPips,
+  formatCompactGold,
+} from '@/components/DiabloTooltip';
+import { INVBODY_SLOTS, type InvBodySlotMeta } from '@/engine/hero';
+import { describeItem } from '@/engine/itemDisplay';
+import { createEmptyPkItem } from '@/engine/pkitem';
+import {
+  ITEM_RARITY_META,
+  type GameCatalogs,
+  type HeroData,
+  type PkItem,
+  type SelectedItemRef,
+  type WeaponSwapData,
+} from '@/types';
+
+export interface PaperdollProps {
+  hero: HeroData;
+  weaponSwap: WeaponSwapData | null;
+  catalogs: GameCatalogs | null;
+  selectedRef: SelectedItemRef | null;
+  onSelect: (ref: SelectedItemRef) => void;
+}
+
+interface SlotPlacement {
+  readonly slot: number;
+  readonly colStart: number;
+  readonly rowStart: number;
+  readonly rowSpan: number;
+  readonly shortLabel: string;
+}
+
+/**
+ * Symmetric 5-column × 6-row Diablo TH4 paperdoll grid mapping every `INVBODY_SLOTS[0..16]`:
+ * - Col 1: Left Hand (2×4, rows 1-4) + Gloves (2×2, rows 5-6)
+ * - Col 2: Left Amulet (1×1, row 2) + 4 Left Rings (rows 3-6 matching TH4 y: 86, 118, 150, 182)
+ * - Col 3: Head (2×2, rows 1-2) + Chest (2×3, rows 3-5) + Belt (2×1, row 6)
+ * - Col 4: Right Amulet (1×1, row 2) + 4 Right Rings (rows 3-6 matching TH4 y: 86, 118, 150, 182)
+ * - Col 5: Right Hand (2×4, rows 1-4) + Boots (2×2, rows 5-6)
+ */
+const PAPERDOLL_PLACEMENTS: readonly SlotPlacement[] = [
+  // Center Column (Head, Chest, Belt)
+  { slot: 0, colStart: 3, rowStart: 1, rowSpan: 2, shortLabel: 'Head' },
+  { slot: 6, colStart: 3, rowStart: 3, rowSpan: 3, shortLabel: 'Chest' },
+  { slot: 7, colStart: 3, rowStart: 6, rowSpan: 1, shortLabel: 'Belt' },
+
+  // Far Left Column (Left Hand, Gloves)
+  { slot: 4, colStart: 1, rowStart: 1, rowSpan: 4, shortLabel: 'L. Hand' },
+  { slot: 8, colStart: 1, rowStart: 5, rowSpan: 2, shortLabel: 'Gloves' },
+
+  // Far Right Column (Right Hand, Boots)
+  { slot: 5, colStart: 5, rowStart: 1, rowSpan: 4, shortLabel: 'R. Hand' },
+  { slot: 9, colStart: 5, rowStart: 5, rowSpan: 2, shortLabel: 'Boots' },
+
+  // Inner Left Column (Left Amulet + Left Rings 4, 3, 1, 2 in exact TH4 top-to-bottom order)
+  { slot: 16, colStart: 2, rowStart: 2, rowSpan: 1, shortLabel: 'L. Amu' },
+  { slot: 12, colStart: 2, rowStart: 3, rowSpan: 1, shortLabel: 'LR4' },
+  { slot: 11, colStart: 2, rowStart: 4, rowSpan: 1, shortLabel: 'LR3' },
+  { slot: 1, colStart: 2, rowStart: 5, rowSpan: 1, shortLabel: 'LR1' },
+  { slot: 10, colStart: 2, rowStart: 6, rowSpan: 1, shortLabel: 'LR2' },
+
+  // Inner Right Column (Right Amulet + Right Rings 4, 3, 1, 2 in exact TH4 top-to-bottom order)
+  { slot: 3, colStart: 4, rowStart: 2, rowSpan: 1, shortLabel: 'R. Amu' },
+  { slot: 15, colStart: 4, rowStart: 3, rowSpan: 1, shortLabel: 'RR4' },
+  { slot: 14, colStart: 4, rowStart: 4, rowSpan: 1, shortLabel: 'RR3' },
+  { slot: 2, colStart: 4, rowStart: 5, rowSpan: 1, shortLabel: 'RR1' },
+  { slot: 13, colStart: 4, rowStart: 6, rowSpan: 1, shortLabel: 'RR2' },
+];
+
+const WEAPON_SWAP_SLOTS: ReadonlyArray<{
+  readonly index: number;
+  readonly setLabel: string;
+  readonly handLabel: string;
+  readonly fullName: string;
+}> = [
+  { index: 0, setLabel: 'Set 1', handLabel: 'L', fullName: 'Weapon Swap Set 1 — Left Hand' },
+  { index: 1, setLabel: 'Set 1', handLabel: 'R', fullName: 'Weapon Swap Set 1 — Right Hand' },
+  { index: 2, setLabel: 'Set 2', handLabel: 'L', fullName: 'Weapon Swap Set 2 — Left Hand' },
+  { index: 3, setLabel: 'Set 2', handLabel: 'R', fullName: 'Weapon Swap Set 2 — Right Hand' },
+];
+
+const EMPTY_ITEM = createEmptyPkItem();
+
+const INVBODY_META_BY_SLOT = new Map<number, InvBodySlotMeta>(
+  INVBODY_SLOTS.map((meta) => [meta.slot, meta]),
+);
+
+function renderEmptySlotIcon(slot: number, compact: boolean) {
+  const cls = compact ? 'h-3.5 w-3.5 text-rune/65' : 'h-5 w-5 text-rune/60';
+  switch (slot) {
+    case 0:
+      return <Crown className={cls} aria-hidden="true" />;
+    case 4:
+      return <Sword className={cls} aria-hidden="true" />;
+    case 5:
+      return <Shield className={cls} aria-hidden="true" />;
+    case 6:
+      return <Shirt className={cls} aria-hidden="true" />;
+    case 7:
+      return <Sparkles className="h-3.5 w-3.5 text-rune/60" aria-hidden="true" />;
+    case 8:
+      return <Hand className={cls} aria-hidden="true" />;
+    case 9:
+      return <Footprints className={cls} aria-hidden="true" />;
+    case 3:
+    case 16:
+      return <Gem className={cls} aria-hidden="true" />;
+    default:
+      return <CircleDot className={cls} aria-hidden="true" />;
+  }
+}
+
+interface HoverState {
+  item: PkItem;
+  rect: DOMRect;
+}
+
+export function Paperdoll({
+  hero,
+  weaponSwap,
+  catalogs,
+  selectedRef,
+  onSelect,
+}: PaperdollProps) {
+  const [hover, setHover] = useState<HoverState | null>(null);
+
+  // Dismiss hover tooltip immediately on scroll so floating portal never drifts
+  useEffect(() => {
+    if (!hover) return;
+    const dismiss = () => setHover(null);
+    window.addEventListener('scroll', dismiss, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('scroll', dismiss, { capture: true });
+    };
+  }, [hover]);
+
+  const equippedCount = useMemo(() => {
+    let count = 0;
+    for (let i = 0; i < INVBODY_SLOTS.length; i++) {
+      const item = hero.invBody[i];
+      if (item && !describeItem(item, catalogs).isEmpty) {
+        count++;
+      }
+    }
+    return count;
+  }, [hero.invBody, catalogs]);
+
+  const handleEnter = (item: PkItem, e: MouseEvent<HTMLButtonElement>) => {
+    const info = describeItem(item, catalogs);
+    if (info.isEmpty) {
+      setHover(null);
+      return;
+    }
+    setHover({ item, rect: e.currentTarget.getBoundingClientRect() });
+  };
+
+  const handleLeave = () => {
+    setHover(null);
+  };
+
+  const renderSlotTile = (opts: {
+    item: PkItem;
+    slotMetaName: string;
+    shortLabel: string;
+    isSelected: boolean;
+    compact: boolean;
+    tall: boolean;
+    disabled?: boolean;
+    emptyIcon: ReactNode;
+    gridStyle?: CSSProperties;
+    onClick: () => void;
+  }) => {
+    const info = describeItem(opts.item, catalogs);
+    const occupied = !info.isEmpty;
+    const rarityMeta = ITEM_RARITY_META[info.rarity];
+    const accentHex = info.isGold ? '#f5d04c' : rarityMeta.hex;
+    const isUnidentified = occupied && !info.identified && !info.isGold && !info.isGem;
+
+    const tileStyle: CSSProperties = {
+      ...opts.gridStyle,
+      ...(occupied
+        ? {
+            borderColor: opts.isSelected ? '#e0bd6f' : `${accentHex}99`,
+            background: `linear-gradient(180deg, ${accentHex}22 0%, rgba(15, 13, 20, 0.94) 100%)`,
+            boxShadow: opts.isSelected
+              ? '0 0 0 2px #e0bd6f, 0 0 18px rgba(224, 189, 111, 0.48), inset 0 1px 0 rgba(255, 240, 200, 0.28)'
+              : `inset 0 0 14px ${accentHex}1c, inset 0 1px 0 rgba(255, 255, 255, 0.08)`,
+          }
+        : opts.isSelected
+          ? {
+              borderColor: '#e0bd6f',
+              boxShadow: '0 0 0 2px #e0bd6f, 0 0 16px rgba(224, 189, 111, 0.4)',
+            }
+          : {}),
+    };
+
+    return (
+      <button
+        type="button"
+        disabled={opts.disabled}
+        onClick={opts.onClick}
+        onMouseEnter={(e) => handleEnter(opts.item, e)}
+        onMouseLeave={handleLeave}
+        style={tileStyle}
+        aria-label={
+          occupied
+            ? `${opts.slotMetaName}: ${info.name} (${rarityMeta.label})`
+            : `${opts.slotMetaName}: Empty`
+        }
+        aria-pressed={opts.isSelected}
+        className={`inv-slot group relative flex flex-col items-center justify-between overflow-hidden rounded-[3px] text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright ${
+          opts.compact ? 'px-1 py-1' : 'px-1.5 py-1.5'
+        } ${opts.disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer'}`}
+      >
+        {/* Top Row: Short Slot Label or Item Short Code */}
+        <div className="flex w-full items-center justify-between gap-0.5 leading-none">
+          <span
+            className={`truncate font-mono uppercase ${
+              opts.compact ? 'text-[8px]' : 'text-[9px]'
+            } ${occupied ? 'font-bold tracking-wider' : 'text-rune/80'}`}
+            style={occupied ? { color: accentHex } : undefined}
+          >
+            {occupied ? info.shortCode : opts.shortLabel}
+          </span>
+          {isUnidentified && (
+            <span
+              className="shrink-0 rounded-xs bg-crimson/85 px-1 font-mono text-[8px] font-bold text-white"
+              title="Unidentified"
+            >
+              ?
+            </span>
+          )}
+        </div>
+
+        {/* Center Body: Truncated Item Name or Empty Silhouette */}
+        {occupied ? (
+          <div className="my-auto flex w-full flex-col items-center justify-center px-0.5">
+            <span
+              className={`w-full font-display font-semibold leading-tight ${
+                opts.compact
+                  ? 'truncate text-[9px]'
+                  : opts.tall
+                    ? 'line-clamp-3 text-[11px]'
+                    : 'line-clamp-2 text-[10px]'
+              }`}
+              style={{ color: accentHex }}
+            >
+              {info.isGold ? formatCompactGold(opts.item.ivalue) : info.name}
+            </span>
+            {opts.tall && !info.isGold && (
+              <span className="mt-1 hidden w-full truncate font-sans text-[9px] text-ash/85 sm:block">
+                {info.baseName !== info.name ? info.baseName : info.categoryLabel}
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="my-auto flex flex-col items-center justify-center gap-0.5 opacity-75 transition-opacity group-hover:opacity-100">
+            {opts.emptyIcon}
+          </div>
+        )}
+
+        {/* Bottom Footer: Socket Pips (when occupied & socketed) or Slot Code Tag */}
+        <div className="flex min-h-[10px] w-full items-center justify-center">
+          {occupied && info.totalSockets > 0 ? (
+            <SocketPips item={opts.item} totalSockets={info.totalSockets} compact={opts.compact} />
+          ) : occupied && !opts.compact ? (
+            <span className="truncate font-mono text-[8px] tracking-wide text-ash/60 uppercase">
+              {opts.shortLabel}
+            </span>
+          ) : null}
+        </div>
+      </button>
+    );
+  };
+
+  return (
+    <div className="stone-panel rounded-md p-4">
+      {/* Header */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/35 pb-2.5">
+        <div>
+          <h3 className="font-display text-sm font-semibold tracking-wider text-gold-bright uppercase">
+            Equipment Paperdoll
+          </h3>
+          <p className="text-[11px] text-ash">17 TH4 Body Slots · Click any slot to inspect</p>
+        </div>
+        <span className="stone-inset rounded px-2 py-0.5 font-mono text-[11px] text-gold">
+          {equippedCount} / {INVBODY_SLOTS.length}
+        </span>
+      </div>
+
+      {/* Symmetric 5-Col × 6-Row Gothic Paperdoll Well */}
+      <div className="stone-inset relative rounded-md p-3">
+        {/* Subtle decorative corner runes / silhouette backdrop */}
+        <div
+          className="pointer-events-none absolute inset-0 rounded-md opacity-20"
+          style={{
+            background:
+              'radial-gradient(ellipse 46% 58% at 50% 48%, rgba(201, 162, 75, 0.24), transparent 72%)',
+          }}
+          aria-hidden="true"
+        />
+
+        <div
+          className="relative grid gap-1.5"
+          style={{
+            gridTemplateColumns:
+              'minmax(68px, 2fr) minmax(48px, 1.15fr) minmax(78px, 2.1fr) minmax(48px, 1.15fr) minmax(68px, 2fr)',
+            gridTemplateRows: 'repeat(6, 48px)',
+          }}
+        >
+          {PAPERDOLL_PLACEMENTS.map((p) => {
+            const meta = INVBODY_META_BY_SLOT.get(p.slot);
+            const item = hero.invBody[p.slot] ?? EMPTY_ITEM;
+            const isSelected =
+              selectedRef?.container === 'invBody' && selectedRef.index === p.slot;
+            const compact = (meta?.w ?? 1) === 1 && (meta?.h ?? 1) === 1;
+            const tall = p.rowSpan >= 3;
+
+            return (
+              <div
+                key={p.slot}
+                style={{
+                  gridColumn: `${p.colStart} / span 1`,
+                  gridRow: `${p.rowStart} / span ${p.rowSpan}`,
+                }}
+                className="flex"
+              >
+                {renderSlotTile({
+                  item,
+                  slotMetaName: meta?.name ?? p.shortLabel,
+                  shortLabel: p.shortLabel,
+                  isSelected,
+                  compact,
+                  tall,
+                  emptyIcon: renderEmptySlotIcon(p.slot, compact),
+                  gridStyle: { width: '100%', height: '100%' },
+                  onClick: () => onSelect({ container: 'invBody', index: p.slot }),
+                })}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Weapon Swap Bar (4 slots: Set 1 L/R, Set 2 L/R) */}
+      <hr className="gold-divider my-3.5" />
+
+      <div>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Swords className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
+            <span className="font-display text-xs font-semibold tracking-wider text-gold-bright uppercase">
+              Weapon Swap
+            </span>
+          </div>
+          {!weaponSwap ? (
+            <span className="font-mono text-[10px] text-rune">No wpnswp stream in save</span>
+          ) : (
+            <span className="font-mono text-[10px] text-ash">Set 1 &amp; Set 2</span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          {[0, 2].map((setStart) => {
+            const setNum = setStart === 0 ? 1 : 2;
+            const pair = WEAPON_SWAP_SLOTS.slice(setStart, setStart + 2);
+            return (
+              <div key={setNum} className="stone-inset rounded p-2">
+                <div className="mb-1.5 text-center font-mono text-[10px] tracking-widest text-gold-dim uppercase">
+                  Set {setNum}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {pair.map((ws) => {
+                    const item = weaponSwap?.items[ws.index] ?? EMPTY_ITEM;
+                    const isSelected =
+                      selectedRef?.container === 'weaponSwap' && selectedRef.index === ws.index;
+                    return (
+                      <div key={ws.index} className="h-[74px]">
+                        {renderSlotTile({
+                          item,
+                          slotMetaName: ws.fullName,
+                          shortLabel: `${ws.setLabel} ${ws.handLabel}`,
+                          isSelected,
+                          compact: false,
+                          tall: false,
+                          disabled: !weaponSwap,
+                          emptyIcon:
+                            ws.handLabel === 'L' ? (
+                              <Sword className="h-4 w-4 text-rune/55" aria-hidden="true" />
+                            ) : (
+                              <Shield className="h-4 w-4 text-rune/55" aria-hidden="true" />
+                            ),
+                          gridStyle: { width: '100%', height: '100%' },
+                          onClick: () => {
+                            if (weaponSwap) {
+                              onSelect({ container: 'weaponSwap', index: ws.index });
+                            }
+                          },
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Viewport-Safe Hover Diablo Tooltip */}
+      <FloatingItemTooltip
+        item={hover?.item ?? null}
+        catalogs={catalogs}
+        anchorRect={hover?.rect ?? null}
+      />
+    </div>
+  );
+}

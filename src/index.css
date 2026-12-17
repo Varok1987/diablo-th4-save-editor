@@ -1,0 +1,359 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   Diablo: The Hell 4 — Gothic Dark-Stone & Hammered-Gold Design System
+   ========================================================================== */
+
+@theme {
+  /* Fonts */
+  --font-display: "Cinzel", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  /* Dark Stone Surfaces */
+  --color-obsidian: #0c0b0e;
+  --color-stone: #151319;
+  --color-stone-elevated: #1e1a24;
+  --color-stone-hover: #262130;
+  --color-stone-recessed: #09080b;
+
+  /* Hammered Gold Accents */
+  --color-gold-bright: #e0bd6f;
+  --color-gold: #c9a24b;
+  --color-gold-dim: #8a6d2f;
+  --color-gold-muted: #4a3a1a;
+
+  /* Sanctuary Atmospheric Accents */
+  --color-crimson: #9e1f24;
+  --color-crimson-bright: #d9383a;
+  --color-mana: #2c5ec4;
+  --color-mana-bright: #5c8cff;
+
+  /* Parchment & Stone Typography */
+  --color-parchment: #ece7db;
+  --color-ash: #a89f91;
+  --color-rune: #6e665c;
+
+  /* Diablo Item Rarity Palette */
+  --color-rarity-normal: #e2e8f0;
+  --color-rarity-magic: #5c8cff;
+  --color-rarity-rare: #f5d04c;
+  --color-rarity-unique: #c9a24b;
+  --color-rarity-set: #36d369;
+  --color-rarity-gem: #e066ff;
+  --color-rarity-sigil: #ff7b47;
+
+  /* Elevation & Bevel Shadows */
+  --shadow-stone-panel:
+    0 12px 32px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(201, 162, 75, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85);
+  --shadow-stone-inset:
+    inset 0 2px 6px rgba(0, 0, 0, 0.85),
+    inset 0 0 0 1px rgba(138, 109, 47, 0.16),
+    0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-tooltip:
+    0 18px 44px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(138, 109, 47, 0.7),
+    inset 0 0 0 1px rgba(201, 162, 75, 0.22),
+    inset 0 1px 16px rgba(201, 162, 75, 0.06);
+  --shadow-gold-glow: 0 0 18px rgba(201, 162, 75, 0.22);
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Raw CSS Custom Properties for direct style/canvas usage */
+  --surface-void: #0c0b0e;
+  --surface-stone: #151319;
+  --surface-elevated: #1e1a24;
+  --surface-hover: #262130;
+  --surface-recessed: #09080b;
+
+  --gold-bright: #e0bd6f;
+  --gold-primary: #c9a24b;
+  --gold-border: #8a6d2f;
+  --gold-subtle: #4a3a1a;
+
+  --crimson-deep: #6b1418;
+  --crimson-primary: #9e1f24;
+  --crimson-bright: #d9383a;
+
+  --text-primary: #ece7db;
+  --text-secondary: #a89f91;
+  --text-muted: #6e665c;
+
+  --rarity-normal: #e2e8f0;
+  --rarity-magic: #5c8cff;
+  --rarity-rare: #f5d04c;
+  --rarity-unique: #c9a24b;
+  --rarity-set: #36d369;
+  --rarity-gem: #e066ff;
+  --rarity-sigil: #ff7b47;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--surface-void);
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(158, 31, 36, 0.14), transparent 65%),
+      radial-gradient(ellipse 65% 45% at 50% 110%, rgba(138, 109, 47, 0.08), transparent 70%),
+      linear-gradient(180deg, #0c0b0e 0%, #100e14 55%, #0a090c 100%);
+    background-attachment: fixed;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: 0.04em;
+  }
+
+  ::selection {
+    background-color: rgba(201, 162, 75, 0.32);
+    color: #fff8e7;
+  }
+
+  /* Custom Gothic Scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--gold-subtle) var(--surface-recessed);
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: var(--surface-recessed);
+    border-left: 1px solid rgba(138, 109, 47, 0.14);
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #4a3a1a 0%, #2f2514 100%);
+    border: 1px solid rgba(138, 109, 47, 0.45);
+    border-radius: 2px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #6b5426 0%, #46371c 100%);
+    border-color: var(--gold-primary);
+  }
+}
+
+@layer components {
+  /* Primary carved dark-stone container with hammered-gold trim & subtle inner bevel */
+  .stone-panel {
+    background: linear-gradient(180deg, #19161f 0%, #151319 48%, #121016 100%);
+    border: 1px solid rgba(138, 109, 47, 0.55);
+    box-shadow: var(--shadow-stone-panel);
+    position: relative;
+  }
+
+  .stone-panel::before {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    pointer-events: none;
+    border: 1px solid rgba(201, 162, 75, 0.09);
+    border-radius: inherit;
+  }
+
+  /* Raised inner stone card */
+  .stone-card {
+    background: linear-gradient(180deg, #211d28 0%, #1a1720 100%);
+    border: 1px solid rgba(138, 109, 47, 0.35);
+    box-shadow:
+      0 4px 14px rgba(0, 0, 0, 0.5),
+      inset 0 1px 0 rgba(255, 240, 200, 0.07),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.7);
+  }
+
+  /* Recessed stone well for grids, inputs, and stat blocks */
+  .stone-inset {
+    background: linear-gradient(180deg, #09080b 0%, #0e0c11 100%);
+    border: 1px solid rgba(138, 109, 47, 0.25);
+    box-shadow: var(--shadow-stone-inset);
+  }
+
+  /* Engraved horizontal divider with gold fade */
+  .gold-divider {
+    height: 1px;
+    border: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(138, 109, 47, 0.35) 18%,
+      rgba(201, 162, 75, 0.8) 50%,
+      rgba(138, 109, 47, 0.35) 82%,
+      transparent 100%
+    );
+  }
+
+  /* Hammered-gold action button */
+  .btn-gold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: #fff6df;
+    background: linear-gradient(180deg, #a68236 0%, #7d5f23 55%, #5d4518 100%);
+    border: 1px solid var(--gold-primary);
+    box-shadow:
+      0 2px 10px rgba(0, 0, 0, 0.6),
+      inset 0 1px 0 rgba(255, 236, 179, 0.4),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+    transition: filter 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 90ms ease;
+    cursor: pointer;
+  }
+
+  .btn-gold:hover:not(:disabled) {
+    filter: brightness(1.12);
+    border-color: var(--gold-bright);
+    box-shadow:
+      0 2px 16px rgba(201, 162, 75, 0.28),
+      inset 0 1px 0 rgba(255, 240, 196, 0.55);
+  }
+
+  .btn-gold:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .btn-gold:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* Subtle dark-stone secondary button */
+  .btn-stone {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--text-primary);
+    background: linear-gradient(180deg, #25202d 0%, #18151d 100%);
+    border: 1px solid rgba(138, 109, 47, 0.5);
+    box-shadow:
+      0 2px 8px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+    transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+    cursor: pointer;
+  }
+
+  .btn-stone:hover:not(:disabled) {
+    border-color: var(--gold-primary);
+    color: var(--gold-bright);
+    background: linear-gradient(180deg, #2d2738 0%, #1d1924 100%);
+  }
+
+  .btn-stone:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* Crimson destructive / warning button */
+  .btn-crimson {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: #ffe8e8;
+    background: linear-gradient(180deg, #a62429 0%, #7a171c 60%, #571014 100%);
+    border: 1px solid #c94649;
+    box-shadow:
+      0 2px 10px rgba(0, 0, 0, 0.65),
+      inset 0 1px 0 rgba(255, 196, 196, 0.28);
+    transition: filter 140ms ease, border-color 140ms ease;
+    cursor: pointer;
+  }
+
+  .btn-crimson:hover:not(:disabled) {
+    filter: brightness(1.14);
+    border-color: #eb6a6c;
+  }
+
+  /* Recessed gothic input control */
+  .stone-input {
+    background-color: var(--surface-recessed);
+    border: 1px solid rgba(138, 109, 47, 0.4);
+    color: var(--text-primary);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.8);
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+  }
+
+  .stone-input:focus {
+    outline: none;
+    border-color: var(--gold-primary);
+    box-shadow:
+      inset 0 2px 5px rgba(0, 0, 0, 0.8),
+      0 0 0 2px rgba(201, 162, 75, 0.22);
+  }
+
+  /* Inventory grid slot cell */
+  .inv-slot {
+    background: radial-gradient(circle at 50% 35%, #16131c 0%, #0b090e 100%);
+    border: 1px solid rgba(138, 109, 47, 0.26);
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.85);
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+
+  .inv-slot:hover {
+    border-color: rgba(201, 162, 75, 0.68);
+    background: radial-gradient(circle at 50% 35%, #221d2b 0%, #100d15 100%);
+  }
+
+  /* Authentic Diablo-style item hover tooltip */
+  .diablo-tooltip {
+    background: linear-gradient(180deg, rgba(16, 14, 21, 0.97) 0%, rgba(10, 9, 13, 0.98) 100%);
+    border: 1px solid var(--gold-border);
+    box-shadow: var(--shadow-tooltip);
+    color: var(--text-primary);
+    text-align: center;
+    backdrop-filter: blur(8px);
+  }
+
+  .diablo-tooltip-title {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+  }
+
+  .diablo-tooltip-stat {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.9);
+  }
+
+  /* Metallic engraved title highlight */
+  .text-gold-engraved {
+    background: linear-gradient(180deg, #f3dc9b 0%, #c9a24b 55%, #96722b 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85));
+  }
+}

@@ -1,0 +1,346 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+import {
+  buildCatalogIndex,
+  cloneHero,
+  cloneItemAtRef,
+  createBaseOrGemOrSigilPkItem,
+  createEmptyPkItem,
+  createGemPkItem,
+  createGoldPkItem,
+  createUniqueOrSetPkItem,
+  deleteItemAtRef,
+  describeItem,
+  equipItemToBodySlot,
+  exportSaveArchive,
+  getExpBoundsForLevel,
+  getItemAtRef,
+  getItemFootprintInGrid,
+  getItemGridSize,
+  loadCatalogs,
+  loadSaveArchive,
+  moveItemInGridContainer,
+  pkItemToBytes,
+  setItemSockets,
+  spawnItemIntoSave,
+  syncGoldPiles,
+  updateItemAtRef,
+  validateHero,
+} from '@/engine';
+import type { GameCatalogs } from '@/types';
+
+const ROOT = resolve(__dirname, '..');
+const FIXTURE_SSV = resolve(ROOT, 'tests/fixtures/th4sp_0.ssv');
+const DATA_DIR = resolve(ROOT, 'public/data');
+
+function loadDiskCatalogs(): GameCatalogs {
+  const readJson = (file: string) =>
+    JSON.parse(readFileSync(resolve(DATA_DIR, file), 'utf-8'));
+  return buildCatalogIndex({
+    items: readJson('items.json'),
+    uniques: readJson('uniques.json'),
+    gems: readJson('gems.json'),
+    classes: readJson('classes.json'),
+  });
+}
+
+describe('End-to-end TH4 .ssv Save Engine integration', () => {
+  const fixtureBytes = new Uint8Array(readFileSync(FIXTURE_SSV));
+  const catalogs = loadDiskCatalogs();
+
+  it('uses relative ./data base URL by default in loadCatalogs()', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+      const fileName = url.split('/').pop()!;
+      const body = readFileSync(resolve(DATA_DIR, fileName), 'utf-8');
+      return new Response(body, { status: 200 });
+    };
+
+    const loaded = await loadCatalogs(undefined, mockFetch);
+    expect(requestedUrls).toEqual([
+      './data/items.json',
+      './data/uniques.json',
+      './data/gems.json',
+      './data/classes.json',
+    ]);
+    expect(loaded.items).toHaveLength(2895);
+  });
+
+  it('classifies Empty, Gold, Gem, Sigil, Ring, Set, Unique, Crafted, Rare, Magic, and Normal items accurately via describeItem()', () => {
+    const emptyInfo = describeItem(createEmptyPkItem(), catalogs);
+    expect(emptyInfo.isEmpty).toBe(true);
+    expect(emptyInfo.shortCode).toBe('---');
+
+    const goldInfo = describeItem(createGoldPkItem(123456), catalogs);
+    expect(goldInfo.isGold).toBe(true);
+    expect(goldInfo.name).toBe('123,456 Gold');
+    expect(goldInfo.shortCode).toBe('GLD');
+
+    // Ring (iMiscId=25, iLoc=5) must NEVER be misclassified as a Sigil!
+    const ringBase = catalogs.itemById.get(156)!;
+    const rareRing = createBaseOrGemOrSigilPkItem(ringBase, { quality: 'rare', iCreateLvl: 30 });
+    const ringInfo = describeItem(rareRing, catalogs);
+    expect(ringInfo.isSigil).toBe(false);
+    expect(ringInfo.rarity).toBe('rare');
+    expect(ringInfo.categoryLabel).toBe('Ring');
+    expect(ringInfo.shortCode).toBe('RNG');
+
+    // Sigil (id=2504, iMiscId=25, iLoc=7)
+    const sigilBase = catalogs.itemById.get(2504)!;
+    const rareSigil = createBaseOrGemOrSigilPkItem(sigilBase, { iCreateLvl: 50 });
+    const sigilInfo = describeItem(rareSigil, catalogs);
+    expect(sigilInfo.isSigil).toBe(true);
+    expect(sigilInfo.rarity).toBe('sigil');
+    expect(sigilInfo.subtitle).toBe('Rare Sigil');
+    expect(sigilInfo.shortCode).toBe('SGL');
+
+    // Grade X Gem
+    const grade10Gem = catalogs.gems.find((g) => g.grade === 10)!;
+    const gemInfo = describeItem(createGemPkItem(grade10Gem), catalogs);
+    expect(gemInfo.isGem).toBe(true);
+    expect(gemInfo.rarity).toBe('gem');
+    expect(gemInfo.gemBonusWeapon).toBe(grade10Gem.weaponText);
+    expect(gemInfo.gemBonusArmor).toBe(grade10Gem.armorText);
+    expect(gemInfo.shortCode).toBe('GEM');
+
+    // Set item
+    const setUnique = catalogs.uniques.find((u) => u.setId >= 0)!;
+    const setItem = createUniqueOrSetPkItem(setUnique, catalogs.itemById.get(setUnique.baseIdx));
+    const setInfo = describeItem(setItem, catalogs);
+    expect(setInfo.isSet).toBe(true);
+    expect(setInfo.isUnique).toBe(false);
+    expect(setInfo.rarity).toBe('set');
+    expect(setInfo.setName).toBe(catalogs.setById.get(setUnique.setId)!.name);
+
+    // Crafted weapon
+    const swordBase = catalogs.items.find((i) => i.iType === 1 && i.maxDur > 0 && i.maxDmg > 0)!;
+    const crafted = createBaseOrGemOrSigilPkItem(swordBase, {
+      quality: 'crafted',
+      craftAffixes: [1, 2, -1, -1, -1],
+      craftTier: 4,
+    });
+    const craftInfo = describeItem(crafted, catalogs);
+    expect(craftInfo.isCrafted).toBe(true);
+    expect(craftInfo.categoryLabel).toBe('Sword');
+    expect(craftInfo.shortCode).toBe('SWD');
+    expect(craftInfo.durabilityText).toBe(`${swordBase.maxDur} / ${swordBase.maxDur}`);
+    expect(craftInfo.damageText).toBeDefined();
+
+    // Magic & Normal
+    const magicInfo = describeItem(
+      createBaseOrGemOrSigilPkItem(swordBase, { quality: 'magic' }),
+      catalogs,
+    );
+    expect(magicInfo.rarity).toBe('magic');
+    const normalInfo = describeItem(
+      createBaseOrGemOrSigilPkItem(swordBase, { quality: 'normal' }),
+      catalogs,
+    );
+    expect(normalInfo.rarity).toBe('normal');
+  });
+
+  it('loads real th4sp_0.ssv, edits hero/gold, spawns & sockets items across all containers, strips SP session, and round-trips bit-exact', () => {
+    const initialSave = loadSaveArchive(fixtureBytes, 'th4sp_0.ssv');
+    expect(initialSave.heroStreamName).toBe('sphero');
+    expect(initialSave.stashStreamName).toBe('spstash');
+    expect(initialSave.hasSpSessionStreams).toBe(true);
+    expect(initialSave.personalStash).not.toBeNull();
+    expect(initialSave.sharedStash).not.toBeNull();
+    expect(initialSave.additionalHeroData).not.toBeNull();
+    expect(initialSave.weaponSwap).not.toBeNull();
+    expect(initialSave.spellHotkeys).not.toBeNull();
+
+    // 1. Edit Hero stats, level, XP, and Gold (175M across 2 piles <= 100M)
+    const editedHero = cloneHero(initialSave.hero);
+    editedHero.level = 50;
+    const lv50Bounds = getExpBoundsForLevel(50, editedHero.gameMode, catalogs.classData)!;
+    editedHero.experience = lv50Bounds.minXp;
+    editedHero.baseStr = 250;
+    editedHero.baseMag = 50;
+    editedHero.baseDex = 150;
+    editedHero.baseVit = 150; // sum = 600 <= 623 (Lv 50 standard cap)
+    const goldSync = syncGoldPiles(editedHero, 175_000_000);
+    expect(goldSync.actualGold).toBe(175_000_000);
+    expect(goldSync.pileCount).toBe(2);
+
+    const sanity = validateHero(editedHero, catalogs.classData);
+    expect(sanity.safe).toBe(true);
+
+    let save = { ...initialSave, hero: editedHero };
+
+    // 2. Spawn uidMatched True Unique weapon into Inventory & insert 6 Grade X Gems
+    const trueUnique = catalogs.uniques.find((u) => {
+      const base = catalogs.itemById.get(u.baseIdx);
+      return (
+        u.uidMatched &&
+        u.setId === -1 &&
+        base !== undefined &&
+        base.iClass === 1 &&
+        base.maxDur > 0 &&
+        u.w <= 2 &&
+        u.h <= 3
+      );
+    })!;
+    expect(trueUnique).toBeDefined();
+    const trueUniqueBase = catalogs.itemById.get(trueUnique.baseIdx)!;
+    const spawnedUnique = createUniqueOrSetPkItem(trueUnique, trueUniqueBase, {
+      iCreateLvl: 75,
+    });
+    const invSpawn = spawnItemIntoSave(save, 'invList', spawnedUnique, catalogs);
+    expect(invSpawn.placed).toBe(true);
+    expect(invSpawn.ref).not.toBeNull();
+    save = invSpawn.save;
+
+    // Socket 6 Grade X Gems into the spawned Unique via setItemSockets + updateItemAtRef
+    const gradeXGems = catalogs.gems.filter((g) => g.grade === 10).slice(0, 6);
+    expect(gradeXGems).toHaveLength(6);
+    const uniqueInInv = getItemAtRef(save, invSpawn.ref!)!;
+    const socketRes = setItemSockets(
+      uniqueInInv,
+      6,
+      gradeXGems.map((g) => g.itemId),
+    );
+    expect(socketRes.emptySocketsMayTrimOnReload).toBe(false);
+    expect(socketRes.highestFilled).toBe(6);
+    save = updateItemAtRef(save, invSpawn.ref!, socketRes.item);
+
+    const uniqueDesc = describeItem(getItemAtRef(save, invSpawn.ref!)!, catalogs);
+    expect(uniqueDesc.isUnique).toBe(true);
+    expect(uniqueDesc.rarity).toBe('unique');
+    expect(uniqueDesc.name).toBe(trueUnique.name);
+    expect(uniqueDesc.totalSockets).toBe(6);
+    expect(uniqueDesc.filledSockets).toBe(6);
+    expect(uniqueDesc.socketedGems.every((g) => g !== null && g.grade === 10)).toBe(true);
+
+    // 3. Spawn a Set piece into Personal Stash (`trans`)
+    const setEntry = catalogs.uniques.find((u) => u.setId >= 0 && u.uidMatched)!;
+    const setItem = createUniqueOrSetPkItem(setEntry, catalogs.itemById.get(setEntry.baseIdx));
+    const pStashSpawn = spawnItemIntoSave(save, 'personalStash', setItem, catalogs);
+    expect(pStashSpawn.placed).toBe(true);
+    save = pStashSpawn.save;
+
+    // Move the Set item within Personal Stash to (col=7, row=0)
+    const setSize = getItemGridSize(setItem, catalogs);
+    const moveRes = moveItemInGridContainer(
+      save,
+      'personalStash',
+      pStashSpawn.ref!.index,
+      10 - setSize.w,
+      0,
+      catalogs,
+    );
+    expect(moveRes.moved).toBe(true);
+    save = moveRes.save;
+
+    // 4. Spawn a Rare Sigil into Sigil Bag (`sigilList`)
+    const sigilBase = catalogs.itemById.get(2504)!;
+    const rareSigil = createBaseOrGemOrSigilPkItem(sigilBase, { iCreateLvl: 65 });
+    const sigilSpawn = spawnItemIntoSave(save, 'sigilList', rareSigil, catalogs);
+    expect(sigilSpawn.placed).toBe(true);
+    save = sigilSpawn.save;
+
+    // 5. Spawn a Grade X Gem into Shared Stash Tab 3 (`stashPage = 2`)
+    const sharedGem = createGemPkItem(gradeXGems[0]!);
+    const sStashSpawn = spawnItemIntoSave(save, 'sharedStash', sharedGem, catalogs, 2);
+    expect(sStashSpawn.placed).toBe(true);
+    save = sStashSpawn.save;
+
+    // 6. Test cloneItemAtRef (fresh seed) + deleteItemAtRef + equipItemToBodySlot
+    const clonedRes = cloneItemAtRef(save, sStashSpawn.ref!, catalogs);
+    expect(clonedRes.placed).toBe(true);
+    const clonedGem = getItemAtRef(clonedRes.save, clonedRes.ref!)!;
+    expect(clonedGem.wIndx).toBe(sharedGem.wIndx);
+    expect(clonedGem.iSeed).not.toBe(sharedGem.iSeed);
+    // Delete the cloned copy and verify count returns to 1
+    save = deleteItemAtRef(clonedRes.save, clonedRes.ref!);
+    expect(save.sharedStash!.pages[2]!.items).toHaveLength(1);
+
+    // Equip the 6-socketed Unique into Left Hand (slot 4) as well
+    const uniqueBytesBefore = pkItemToBytes(getItemAtRef(save, invSpawn.ref!)!);
+    save = equipItemToBodySlot(save, 4, getItemAtRef(save, invSpawn.ref!)!);
+
+    // Original initialSave must remain untouched (immutability)
+    expect(initialSave.hero.level).toBe(1);
+    expect(initialSave.hero.gold).toBe(225);
+    expect(initialSave.personalStash!.items).toHaveLength(0);
+
+    // 7. Export with stripSpSession: true
+    const exported = exportSaveArchive(save, { stripSpSession: true, catalogs });
+    expect(exported.strippedStreams).toContain('game');
+    expect(exported.strippedStreams.some((s) => s.startsWith('perml') || s.startsWith('templ'))).toBe(
+      true,
+    );
+    expect(exported.includedStreams).toContain('sphero');
+    expect(exported.includedStreams).toContain('spstash');
+    expect(exported.includedStreams).toContain('trans');
+    expect(exported.includedStreams).toContain('additionalherodata');
+    expect(exported.includedStreams).toContain('wpnswp');
+    expect(exported.includedStreams).toContain('spellhotkeys');
+    expect(exported.includedStreams).not.toContain('game');
+
+    // 8. Reload exported `.ssv` through full MPQ + PKWARE + SHA-0 codec pipeline
+    const reloaded = loadSaveArchive(exported.bytes, exported.fileName);
+    expect(reloaded.hasSpSessionStreams).toBe(false);
+    expect(reloaded.hero.level).toBe(50);
+    expect(reloaded.hero.experience).toBe(lv50Bounds.minXp);
+    expect(reloaded.hero.baseStr).toBe(250);
+    expect(reloaded.hero.gold).toBe(175_000_000);
+    expect(validateHero(reloaded.hero, catalogs.classData).safe).toBe(true);
+
+    // Verify 6-socketed Unique in Inventory & Equipped Left Hand survived bit-exact
+    const reloadedUnique = getItemAtRef(reloaded, invSpawn.ref!)!;
+    expect(pkItemToBytes(reloadedUnique)).toEqual(uniqueBytesBefore);
+    expect(reloadedUnique.iSockets).toEqual(gradeXGems.map((g) => g.itemId));
+    expect(pkItemToBytes(reloaded.hero.invBody[4]!)).toEqual(uniqueBytesBefore);
+
+    // Verify bottom-left grid anchors in Inventory, Sigils, Personal Stash, and Shared Stash Tab 3
+    for (let i = 0; i < reloaded.hero.numInv; i++) {
+      const fp = getItemFootprintInGrid(reloaded.hero.invGrid, 10, 7, i + 1);
+      expect(fp?.hasValidAnchor).toBe(true);
+    }
+    expect(reloaded.hero.numSigils).toBe(1);
+    expect(getItemFootprintInGrid(reloaded.hero.sigilGrid, 10, 7, 1)?.hasValidAnchor).toBe(true);
+    expect(pkItemToBytes(reloaded.hero.sigilList[0]!)).toEqual(pkItemToBytes(rareSigil));
+
+    expect(reloaded.personalStash!.items).toHaveLength(1);
+    const pFp = getItemFootprintInGrid(reloaded.personalStash!.grid, 10, 5, 1)!;
+    expect(pFp.hasValidAnchor).toBe(true);
+    expect(pFp.col).toBe(10 - setSize.w);
+    expect(pFp.row).toBe(0);
+    expect(pkItemToBytes(reloaded.personalStash!.items[0]!)).toEqual(pkItemToBytes(setItem));
+
+    expect(reloaded.sharedStash!.pages[2]!.items).toHaveLength(1);
+    expect(
+      getItemFootprintInGrid(reloaded.sharedStash!.pages[2]!.grid, 10, 13, 1)?.hasValidAnchor,
+    ).toBe(true);
+    expect(pkItemToBytes(reloaded.sharedStash!.pages[2]!.items[0]!)).toEqual(
+      pkItemToBytes(sharedGem),
+    );
+
+    // Verify untouched auxiliary streams survived bit-exact
+    expect(reloaded.rawStreams['additionalherodata']).toEqual(
+      initialSave.rawStreams['additionalherodata'],
+    );
+    expect(reloaded.rawStreams['wpnswp']).toEqual(initialSave.rawStreams['wpnswp']);
+    expect(reloaded.rawStreams['spellhotkeys']).toEqual(initialSave.rawStreams['spellhotkeys']);
+  });
+
+  it('preserves SP session streams verbatim when exportSaveArchive({ stripSpSession: false })', () => {
+    const initialSave = loadSaveArchive(fixtureBytes, 'th4sp_0.ssv');
+    expect(initialSave.hasSpSessionStreams).toBe(true);
+
+    const exported = exportSaveArchive(initialSave, { stripSpSession: false, catalogs });
+    expect(exported.strippedStreams).toHaveLength(0);
+    expect(exported.includedStreams).toContain('game');
+
+    const reloaded = loadSaveArchive(exported.bytes, exported.fileName);
+    expect(reloaded.hasSpSessionStreams).toBe(true);
+    for (const [name, origBytes] of Object.entries(initialSave.preserveRawStreams)) {
+      expect(reloaded.rawStreams[name]).toEqual(origBytes);
+    }
+  });
+});

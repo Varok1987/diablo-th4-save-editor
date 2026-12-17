@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+coverage/
+
+# Local environment & editor artifacts
+.env
+.env.*
+!.env.example
+*.local
+.DS_Store
+Thumbs.db
+npm-debug.log*
+
+# Diablo TH4 save files (keep test fixtures tracked if added)
+*.ssv
+!tests/fixtures/
+!tests/fixtures/**/*.ssv

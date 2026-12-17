@@ -1,0 +1,307 @@
+import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import {
+  AlertTriangle,
+  ArchiveRestore,
+  Database,
+  Flame,
+  FolderOpen,
+  FolderSearch,
+  Loader2,
+  ShieldCheck,
+  Upload,
+} from 'lucide-react';
+
+export interface DropZoneCatalogStats {
+  readonly items: number;
+  readonly uniques: number;
+  readonly sets: number;
+  readonly gems: number;
+}
+
+export interface DropZoneProps {
+  onFileSelected: (file: File) => void;
+  isLoading: boolean;
+  error: string | null;
+  catalogReady: boolean;
+  catalogStats?: DropZoneCatalogStats;
+}
+
+const SAVE_ACCEPT = '.ssv,.msv,.csv,.ksv,.osv,.dsv,.rsv,.fsv,.ddsv,.mcsv,.fpsv,*/*';
+
+export function DropZone({
+  onFileSelected,
+  isLoading,
+  error,
+  catalogReady,
+  catalogStats,
+}: DropZoneProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
+  const [isDragActive, setIsDragActive] = useState(false);
+
+  const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    if (!isLoading) {
+      setIsDragActive(true);
+    }
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isLoading) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragActive(false);
+    }
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDragActive(false);
+    if (isLoading) return;
+
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      onFileSelected(file);
+    }
+  };
+
+  const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onFileSelected(file);
+    }
+    e.target.value = '';
+  };
+
+  const triggerBrowse = () => {
+    if (!isLoading) {
+      inputRef.current?.click();
+    }
+  };
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10 sm:px-6 lg:py-14">
+      <section className="stone-panel rounded-md px-6 py-8 sm:px-10 sm:py-10">
+        {/* Sanctuary Emblem & Title */}
+        <div className="flex flex-col items-center text-center">
+          <div className="stone-inset mb-4 flex h-16 w-16 items-center justify-center rounded-full border-gold/60 text-gold shadow-[var(--shadow-gold-glow)]">
+            <Flame className="h-8 w-8" aria-hidden="true" />
+          </div>
+          <p className="font-mono text-[11px] tracking-[0.26em] text-gold-dim uppercase">
+            Sanctuary Archive Utility · v0.869
+          </p>
+          <h1 className="text-gold-engraved mt-1.5 text-3xl font-bold tracking-wider sm:text-4xl">
+            Diablo: The Hell 4 — Save Editor
+          </h1>
+          <p className="mt-2.5 max-w-xl text-sm text-ash">
+            Inspect, edit, socket, and forge heroes, inventories, and shared stashes directly in
+            your browser with bit-exact MPQ v1 &amp; D1 SHA-0 preservation.
+          </p>
+
+          {/* Live Catalog Readiness Pill */}
+          <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-gold-dim/45 bg-stone-recessed/90 px-4 py-1.5 text-xs">
+            <Database
+              className={`h-3.5 w-3.5 ${catalogReady ? 'text-rarity-set' : 'animate-pulse text-gold'}`}
+              aria-hidden="true"
+            />
+            {catalogReady && catalogStats ? (
+              <span className="font-mono text-[11px] text-parchment">
+                <span className="text-gold-bright">{catalogStats.items.toLocaleString()}</span> Base
+                Items ·{' '}
+                <span className="text-rarity-unique">
+                  {catalogStats.uniques.toLocaleString()}
+                </span>{' '}
+                Uniques ·{' '}
+                <span className="text-rarity-set">{catalogStats.sets.toLocaleString()}</span> Sets ·{' '}
+                <span className="text-rarity-gem">{catalogStats.gems.toLocaleString()}</span> Gems
+              </span>
+            ) : catalogReady ? (
+              <span className="font-mono text-[11px] text-rarity-set">
+                TH4 Game Catalogs Loaded
+              </span>
+            ) : (
+              <span className="font-mono text-[11px] text-ash">
+                Loading TH4 v0.869 item, unique &amp; gem catalogs...
+              </span>
+            )}
+          </div>
+        </div>
+
+        <hr className="gold-divider my-7" />
+
+        {/* Interactive Drag & Drop Vault */}
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Drop a Diablo TH4 save file here or press Enter to browse"
+          onClick={triggerBrowse}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              triggerBrowse();
+            }
+          }}
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={`stone-inset group relative flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed px-6 py-12 text-center transition-all duration-150 ${
+            isLoading
+              ? 'cursor-wait border-gold/55 bg-stone-elevated/40'
+              : isDragActive
+                ? 'border-gold-bright bg-stone-elevated/70 shadow-[var(--shadow-gold-glow)]'
+                : 'border-gold-dim/50 hover:border-gold hover:bg-stone-elevated/35'
+          }`}
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            accept={SAVE_ACCEPT}
+            onChange={handleInputChange}
+            className="hidden"
+            tabIndex={-1}
+          />
+
+          <div
+            className={`mb-4 flex h-14 w-14 items-center justify-center rounded-full border transition-colors ${
+              isDragActive
+                ? 'border-gold-bright bg-gold/15 text-gold-bright'
+                : 'border-gold-dim/55 bg-stone-elevated text-gold group-hover:border-gold group-hover:text-gold-bright'
+            }`}
+          >
+            {isLoading ? (
+              <Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" />
+            ) : (
+              <Upload className="h-6 w-6" aria-hidden="true" />
+            )}
+          </div>
+
+          {isLoading ? (
+            <>
+              <h2 className="text-lg font-semibold text-gold-bright">
+                Unsealing Sanctuary Archive...
+              </h2>
+              <p className="mt-1.5 text-sm text-ash">
+                Decrypting MPQ v1 tables, exploding PKWARE sectors, and verifying D1 SHA-0
+                checksums.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="text-lg font-semibold text-parchment">
+                {isDragActive
+                  ? 'Release to Open Save Archive'
+                  : 'Drop your TH4 Save File Here'}
+              </h2>
+              <p className="mt-1.5 max-w-md text-sm text-ash">
+                Supports <span className="font-mono text-gold-bright">.ssv</span>,{' '}
+                <span className="font-mono text-gold-bright">.msv</span>,{' '}
+                <span className="font-mono text-parchment">.csv</span>,{' '}
+                <span className="font-mono text-parchment">.ksv</span>,{' '}
+                <span className="font-mono text-parchment">.osv</span>,{' '}
+                <span className="font-mono text-parchment">.dsv</span>,{' '}
+                <span className="font-mono text-parchment">.rsv</span> and other TH4 mode archives.
+              </p>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerBrowse();
+                }}
+                className="btn-gold mt-6 rounded px-6 py-2.5 text-xs uppercase"
+              >
+                <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                Browse Save File
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Error Banner */}
+        {error && (
+          <div
+            role="alert"
+            className="mt-5 flex items-start gap-3 rounded-md border border-crimson-bright/65 bg-crimson/15 px-4 py-3 text-sm text-parchment"
+          >
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-crimson-bright"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="font-display text-xs font-semibold tracking-wider text-crimson-bright uppercase">
+                Unable to Open Save File
+              </p>
+              <p className="mt-0.5 text-xs text-parchment/90">{error}</p>
+            </div>
+          </div>
+        )}
+
+        <hr className="gold-divider my-7" />
+
+        {/* Info & Safety Cards */}
+        <div className="grid gap-3.5 sm:grid-cols-3">
+          <div className="stone-card rounded-md p-4">
+            <div className="mb-2 flex items-center gap-2 text-gold-bright">
+              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <h3 className="text-xs font-semibold tracking-wider uppercase">
+                100% Client-Side
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-ash">
+              All MPQ parsing, codec decryption, and save re-packing happen locally inside your
+              browser. Your save files are never uploaded anywhere.
+            </p>
+          </div>
+
+          <div className="stone-card rounded-md p-4">
+            <div className="mb-2 flex items-center gap-2 text-gold-bright">
+              <FolderSearch className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <h3 className="text-xs font-semibold tracking-wider uppercase">
+                Where Saves Live
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-ash">
+              Look inside your TH4 directory for{' '}
+              <code className="rounded bg-stone-recessed px-1 py-0.5 font-mono text-[11px] text-parchment">
+                th4_save_sp\th4sp_0.ssv
+              </code>{' '}
+              (SP) or{' '}
+              <code className="rounded bg-stone-recessed px-1 py-0.5 font-mono text-[11px] text-parchment">
+                th4_save_mp\th4mp_0.msv
+              </code>{' '}
+              (MP).
+            </p>
+          </div>
+
+          <div className="stone-card rounded-md p-4">
+            <div className="mb-2 flex items-center gap-2 text-rarity-rare">
+              <ArchiveRestore className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <h3 className="text-xs font-semibold tracking-wider uppercase">
+                Back Up Originals
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-ash">
+              Always keep a backup copy of your original{' '}
+              <span className="font-mono text-parchment">.ssv</span> before overwriting it in your
+              TH4 save folder, especially for Hardcore &amp; Ironman heroes.
+            </p>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

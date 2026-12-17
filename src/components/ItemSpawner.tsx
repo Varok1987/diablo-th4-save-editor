@@ -1,0 +1,1768 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Anvil,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Crown,
+  Flame,
+  Gem,
+  Grid2x2,
+  Layers,
+  PackagePlus,
+  Search,
+  Shield,
+  Sparkles,
+  Swords,
+  X,
+} from 'lucide-react';
+import { RarityBadge } from '@/components/RarityBadge';
+import { StonePanel } from '@/components/StonePanel';
+import {
+  MAX_CRAFT_TIER,
+  MAX_GOLD_STACK_NORMAL,
+  MAX_SOCKETS,
+  createBaseOrGemOrSigilPkItem,
+  createGemPkItem,
+  createGoldPkItem,
+  createUniqueOrSetPkItem,
+  getGemBonusText,
+  isGemItemId,
+  isSigilItemId,
+  setItemSockets,
+} from '@/engine';
+import type { GameCatalogs, GemEntry, ItemDataEntry, SetEntry, UniqueEntry } from '@/types/catalog';
+import type { PkItem } from '@/types/save';
+import type { SpawnTargetContainer } from '@/types/ui';
+
+export interface ItemSpawnerProps {
+  catalogs: GameCatalogs | null;
+  heroLevel: number;
+  activeStashPage: number;
+  onSpawnItem: (
+    item: PkItem,
+    target: SpawnTargetContainer,
+    stashPage?: number,
+  ) => void;
+  onSpawnBatch?: (
+    items: PkItem[],
+    target: SpawnTargetContainer,
+    stashPage?: number,
+  ) => void;
+}
+
+type ForgeTabId = 'uniques' | 'sets' | 'gems' | 'sigils' | 'base';
+type BaseCategoryFilter = 'all' | 'weapons' | 'armor' | 'accessories' | 'misc';
+type UniqueSubtypeFilter = 'all' | 'weapons' | 'armor' | 'shields' | 'accessories';
+type BaseQualityOption = 'normal' | 'magic' | 'rare' | 'crafted';
+type SigilQualityOption = 'rare' | 'magic' | 'normal';
+
+const PAGE_SIZE = 40;
+const ROMAN_GRADES = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'] as const;
+const SOCKET_COUNT_OPTIONS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+const GEM_FAMILY_COLORS: Readonly<Record<string, string>> = {
+  Ruby: '#ef4444',
+  Amber: '#f59e0b',
+  Sapphire: '#3b82f6',
+  Topaz: '#eab308',
+  Amethyst: '#c084fc',
+  Diamond: '#e0f2fe',
+  Sodalite: '#60a5fa',
+  Onyx: '#94a3b8',
+  Spinel: '#fb7185',
+  Garnet: '#dc2626',
+  Citrine: '#fde047',
+  Chrysolite: '#4ade80',
+};
+
+function formatRomanGrade(grade: number): string {
+  return ROMAN_GRADES[grade] ?? String(grade);
+}
+
+function getGemColor(typeName: string): string {
+  return GEM_FAMILY_COLORS[typeName] ?? '#e066ff';
+}
+
+function classifyBaseCategory(item: ItemDataEntry): Exclude<BaseCategoryFilter, 'all'> {
+  if (item.iClass === 1) return 'weapons';
+  if (item.iClass === 2 && (item.iLoc === 1 || item.iLoc === 3 || item.iLoc === 4)) {
+    return 'armor';
+  }
+  if (
+    item.iLoc === 5 ||
+    item.iLoc === 6 ||
+    item.iLoc === 9 ||
+    item.iLoc === 10 ||
+    item.iLoc === 11
+  ) {
+    return 'accessories';
+  }
+  return 'misc';
+}
+
+function classifyUniqueSubtype(
+  base: ItemDataEntry | undefined,
+): Exclude<UniqueSubtypeFilter, 'all'> | null {
+  if (!base) return null;
+  if (base.iClass === 1) return 'weapons';
+  if (base.iClass === 2 && base.iLoc === 1) return 'shields';
+  if (base.iClass === 2 && (base.iLoc === 3 || base.iLoc === 4)) return 'armor';
+  if (
+    base.iLoc === 5 ||
+    base.iLoc === 6 ||
+    base.iLoc === 9 ||
+    base.iLoc === 10 ||
+    base.iLoc === 11
+  ) {
+    return 'accessories';
+  }
+  return 'armor';
+}
+
+function isSocketableBaseItem(item: ItemDataEntry): boolean {
+  if (item.id === 0 || isGemItemId(item.id) || isSigilItemId(item.id)) return false;
+  return item.iClass === 1 || item.iClass === 2 || item.iLoc === 5 || item.iLoc === 6;
+}
+
+function parseOptionalInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function clampInt(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.trunc(val)));
+}
+
+export function ItemSpawner({
+  catalogs,
+  heroLevel,
+  activeStashPage,
+  onSpawnItem,
+  onSpawnBatch,
+}: ItemSpawnerProps) {
+  // Forge mode & filter states
+  const [activeTab, setActiveTab] = useState<ForgeTabId>('uniques');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [minLvlInput, setMinLvlInput] = useState<string>('');
+  const [maxLvlInput, setMaxLvlInput] = useState<string>('');
+  const [page, setPage] = useState<number>(1);
+
+  // Mode-specific filter controls
+  const [includeRawUniques, setIncludeRawUniques] = useState<boolean>(false);
+  const [uniqueSubtype, setUniqueSubtype] = useState<UniqueSubtypeFilter>('all');
+  const [gemGradeFilter, setGemGradeFilter] = useState<number | 'all'>(10);
+  const [gemFamilyFilter, setGemFamilyFilter] = useState<string>('all');
+  const [sigilQuality, setSigilQuality] = useState<SigilQualityOption>('rare');
+  const [baseCategory, setBaseCategory] = useState<BaseCategoryFilter>('all');
+  const [baseQuality, setBaseQuality] = useState<BaseQualityOption>('rare');
+  const [baseCraftTier, setBaseCraftTier] = useState<number>(1);
+  const [goldPileAmount, setGoldPileAmount] = useState<number>(100_000);
+  const [collapsedSets, setCollapsedSets] = useState<Record<number, boolean>>({});
+
+  // Spawn configurator panel states
+  const [targetContainer, setTargetContainer] = useState<SpawnTargetContainer>('invList');
+  const [stashPage, setStashPage] = useState<number>(() => clampInt(activeStashPage, 0, 99));
+  const [identified, setIdentified] = useState<boolean>(true);
+  const [itemLevel, setItemLevel] = useState<number>(() => Math.max(1, heroLevel));
+  const [ilvlDirty, setIlvlDirty] = useState<boolean>(false);
+  const [preSocketCount, setPreSocketCount] = useState<number>(0);
+  const [preFillGemId, setPreFillGemId] = useState<number>(0);
+  const [preFillGradeXOnly, setPreFillGradeXOnly] = useState<boolean>(true);
+  const [lastForgedLabel, setLastForgedLabel] = useState<string | null>(null);
+
+  // Keep stashPage synced when user switches tabs in Stash view
+  useEffect(() => {
+    setStashPage(clampInt(activeStashPage, 0, 99));
+  }, [activeStashPage]);
+
+  // Keep default itemLevel aligned with heroLevel until user manually customizes it
+  useEffect(() => {
+    if (!ilvlDirty) {
+      setItemLevel(Math.max(1, heroLevel));
+    }
+  }, [heroLevel, ilvlDirty]);
+
+  // Reset pagination whenever filters or active mode change
+  useEffect(() => {
+    setPage(1);
+  }, [
+    activeTab,
+    searchQuery,
+    minLvlInput,
+    maxLvlInput,
+    includeRawUniques,
+    uniqueSubtype,
+    gemGradeFilter,
+    gemFamilyFilter,
+    baseCategory,
+  ]);
+
+  // Catalog derived collections
+  const catalogCounts = useMemo(() => {
+    if (!catalogs) {
+      return {
+        trueUniques: 0,
+        allUniques: 0,
+        sets: 0,
+        setPieces: 0,
+        gems: 0,
+        sigils: 0,
+        baseItems: 0,
+      };
+    }
+    let trueUniques = 0;
+    let allUniques = 0;
+    let setPieces = 0;
+    for (const u of catalogs.uniques) {
+      if (u.setId >= 0) {
+        setPieces++;
+      } else {
+        allUniques++;
+        if (u.uidMatched) trueUniques++;
+      }
+    }
+    const sigils = catalogs.items.filter((it) => isSigilItemId(it.id)).length;
+    return {
+      trueUniques,
+      allUniques,
+      sets: catalogs.sets.length,
+      setPieces,
+      gems: catalogs.gems.length,
+      sigils,
+      baseItems: catalogs.items.length,
+    };
+  }, [catalogs]);
+
+  const gemFamilies = useMemo(() => {
+    if (!catalogs) return [] as string[];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const g of catalogs.gems) {
+      if (!seen.has(g.typeName)) {
+        seen.add(g.typeName);
+        out.push(g.typeName);
+      }
+    }
+    return out;
+  }, [catalogs]);
+
+  const preFillGemOptions = useMemo(() => {
+    if (!catalogs) return [] as GemEntry[];
+    return preFillGradeXOnly
+      ? catalogs.gems.filter((g) => g.grade === 10)
+      : catalogs.gems;
+  }, [catalogs, preFillGradeXOnly]);
+
+  const selectedPreFillGem = useMemo(
+    () => (preFillGemId > 0 ? (catalogs?.gemByItemId.get(preFillGemId) ?? null) : null),
+    [catalogs, preFillGemId],
+  );
+
+  // Filtered Uniques
+  const filteredUniques = useMemo(() => {
+    if (!catalogs || activeTab !== 'uniques') return [] as UniqueEntry[];
+    const q = searchQuery.trim().toLowerCase();
+    const minLvl = parseOptionalInt(minLvlInput);
+    const maxLvl = parseOptionalInt(maxLvlInput);
+
+    return catalogs.uniques.filter((u) => {
+      if (u.setId >= 0) return false;
+      if (!includeRawUniques && !u.uidMatched) return false;
+      if (minLvl !== null && u.minLvl < minLvl) return false;
+      if (maxLvl !== null && u.minLvl > maxLvl) return false;
+
+      const base = catalogs.itemById.get(u.baseIdx);
+      if (uniqueSubtype !== 'all') {
+        const sub = classifyUniqueSubtype(base);
+        if (sub !== uniqueSubtype) return false;
+      }
+
+      if (q.length > 0) {
+        const baseName = base?.name ?? '';
+        const hay = `${u.name} ${baseName} ${u.uIdx} ${u.baseIdx}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    catalogs,
+    activeTab,
+    searchQuery,
+    minLvlInput,
+    maxLvlInput,
+    includeRawUniques,
+    uniqueSubtype,
+  ]);
+
+  // Filtered Sets (grouped by SetEntry with resolved UniqueEntry pieces)
+  const filteredSets = useMemo(() => {
+    if (!catalogs || activeTab !== 'sets') {
+      return [] as Array<{ set: SetEntry; pieces: UniqueEntry[]; minLvl: number; maxLvl: number }>;
+    }
+    const q = searchQuery.trim().toLowerCase();
+    const minLvl = parseOptionalInt(minLvlInput);
+    const maxLvl = parseOptionalInt(maxLvlInput);
+
+    const groups: Array<{ set: SetEntry; pieces: UniqueEntry[]; minLvl: number; maxLvl: number }> =
+      [];
+
+    for (const setEntry of catalogs.sets) {
+      const pieces: UniqueEntry[] = [];
+      for (const uIdx of setEntry.pieceUIds) {
+        const piece = catalogs.uniqueById.get(uIdx);
+        if (piece) pieces.push(piece);
+      }
+      if (pieces.length === 0) continue;
+
+      const setMin = Math.min(...pieces.map((p) => p.minLvl));
+      const setMax = Math.max(...pieces.map((p) => p.minLvl));
+      if (minLvl !== null && setMax < minLvl) continue;
+      if (maxLvl !== null && setMin > maxLvl) continue;
+
+      if (q.length > 0) {
+        const setMatch =
+          setEntry.name.toLowerCase().includes(q) || String(setEntry.setId) === q;
+        const matchingPieces = setMatch
+          ? pieces
+          : pieces.filter((p) => {
+              const baseName = catalogs.itemById.get(p.baseIdx)?.name ?? '';
+              return `${p.name} ${baseName} ${p.uIdx}`.toLowerCase().includes(q);
+            });
+        if (matchingPieces.length === 0) continue;
+        groups.push({ set: setEntry, pieces: matchingPieces, minLvl: setMin, maxLvl: setMax });
+      } else {
+        groups.push({ set: setEntry, pieces, minLvl: setMin, maxLvl: setMax });
+      }
+    }
+
+    return groups;
+  }, [catalogs, activeTab, searchQuery, minLvlInput, maxLvlInput]);
+
+  // Filtered Gems
+  const filteredGems = useMemo(() => {
+    if (!catalogs || activeTab !== 'gems') return [] as GemEntry[];
+    const q = searchQuery.trim().toLowerCase();
+    return catalogs.gems.filter((gem) => {
+      if (gemGradeFilter !== 'all' && gem.grade !== gemGradeFilter) return false;
+      if (gemFamilyFilter !== 'all' && gem.typeName !== gemFamilyFilter) return false;
+      if (q.length > 0) {
+        const roman = formatRomanGrade(gem.grade).toLowerCase();
+        const hay =
+          `${gem.name} ${gem.typeName} grade ${gem.grade} ${roman} ${gem.weaponText} ${gem.armorText} ${gem.itemId}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [catalogs, activeTab, searchQuery, gemGradeFilter, gemFamilyFilter]);
+
+  // Sigils (5 entries: 2504..2508)
+  const sigilEntries = useMemo(() => {
+    if (!catalogs || activeTab !== 'sigils') return [] as ItemDataEntry[];
+    const q = searchQuery.trim().toLowerCase();
+    return catalogs.items.filter((it) => {
+      if (!isSigilItemId(it.id)) return false;
+      if (q.length > 0) {
+        return `${it.name} sigil ${it.id} 0x${it.id.toString(16)}`.toLowerCase().includes(q);
+      }
+      return true;
+    });
+  }, [catalogs, activeTab, searchQuery]);
+
+  // Filtered Base Gear
+  const filteredBaseItems = useMemo(() => {
+    if (!catalogs || activeTab !== 'base') return [] as ItemDataEntry[];
+    const q = searchQuery.trim().toLowerCase();
+    const minLvl = parseOptionalInt(minLvlInput);
+    const maxLvl = parseOptionalInt(maxLvlInput);
+
+    return catalogs.items.filter((it) => {
+      if (baseCategory !== 'all' && classifyBaseCategory(it) !== baseCategory) return false;
+      if (minLvl !== null && it.qlvl < minLvl) return false;
+      if (maxLvl !== null && it.qlvl > maxLvl) return false;
+      if (q.length > 0) {
+        const hay = `${it.name} ${it.shortName} ${it.id}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [catalogs, activeTab, searchQuery, minLvlInput, maxLvlInput, baseCategory]);
+
+  // Pagination helpers for Uniques and Base Gear
+  const paginatedTotal =
+    activeTab === 'uniques'
+      ? filteredUniques.length
+      : activeTab === 'base'
+        ? filteredBaseItems.length
+        : 0;
+  const totalPages = Math.max(1, Math.ceil(paginatedTotal / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+
+  const pagedUniques = useMemo(
+    () =>
+      activeTab === 'uniques'
+        ? filteredUniques.slice(pageStart, pageStart + PAGE_SIZE)
+        : [],
+    [activeTab, filteredUniques, pageStart],
+  );
+
+  const pagedBaseItems = useMemo(
+    () =>
+      activeTab === 'base'
+        ? filteredBaseItems.slice(pageStart, pageStart + PAGE_SIZE)
+        : [],
+    [activeTab, filteredBaseItems, pageStart],
+  );
+
+  // Apply configured pre-sockets via setItemSockets
+  const applyConfiguredSockets = (pkItem: PkItem): PkItem => {
+    if (preSocketCount <= 0) return pkItem;
+    const gemIds =
+      preFillGemId > 0
+        ? Array.from({ length: preSocketCount }, () => preFillGemId)
+        : [];
+    setItemSockets(pkItem, preSocketCount, gemIds);
+    return pkItem;
+  };
+
+  const dispatchSingle = (item: PkItem, label: string) => {
+    const pageArg = targetContainer === 'sharedStash' ? stashPage : undefined;
+    onSpawnItem(item, targetContainer, pageArg);
+    setLastForgedLabel(label);
+  };
+
+  const dispatchBatch = (items: PkItem[], label: string) => {
+    const pageArg = targetContainer === 'sharedStash' ? stashPage : undefined;
+    if (onSpawnBatch) {
+      onSpawnBatch(items, targetContainer, pageArg);
+    } else {
+      for (const it of items) {
+        onSpawnItem(it, targetContainer, pageArg);
+      }
+    }
+    setLastForgedLabel(label);
+  };
+
+  const buildUniqueOrSetItem = (unique: UniqueEntry): PkItem => {
+    const baseData = catalogs?.itemById.get(unique.baseIdx) ?? null;
+    const item = createUniqueOrSetPkItem(unique, baseData, {
+      identified,
+      iCreateLvl: Math.max(1, itemLevel),
+    });
+    return applyConfiguredSockets(item);
+  };
+
+  const handleSpawnUnique = (unique: UniqueEntry) => {
+    const item = buildUniqueOrSetItem(unique);
+    dispatchSingle(item, unique.name);
+  };
+
+  const handleSpawnFullSet = (setEntry: SetEntry, pieces: UniqueEntry[]) => {
+    const spawned = pieces.map((piece) => buildUniqueOrSetItem(piece));
+    dispatchBatch(spawned, `${setEntry.name} (${spawned.length} pieces)`);
+  };
+
+  const handleSpawnGem = (gem: GemEntry, count = 1) => {
+    if (count <= 1) {
+      const item = createGemPkItem(gem, {
+        identified,
+        iCreateLvl: Math.max(1, itemLevel),
+      });
+      dispatchSingle(item, gem.name);
+      return;
+    }
+    const items = Array.from({ length: count }, () =>
+      createGemPkItem(gem, {
+        identified,
+        iCreateLvl: Math.max(1, itemLevel),
+      }),
+    );
+    dispatchBatch(items, `${count}× ${gem.name}`);
+  };
+
+  const handleSpawnSigil = (sigil: ItemDataEntry, count = 1) => {
+    const makeOne = () =>
+      createBaseOrGemOrSigilPkItem(sigil, {
+        quality: sigilQuality,
+        identified,
+        iCreateLvl: Math.max(1, itemLevel),
+      });
+
+    if (count <= 1) {
+      dispatchSingle(makeOne(), `${sigilQuality.toUpperCase()} Sigil #${sigil.id}`);
+      return;
+    }
+    const items = Array.from({ length: count }, makeOne);
+    dispatchBatch(items, `${count}× ${sigilQuality.toUpperCase()} Sigil #${sigil.id}`);
+  };
+
+  const handleSpawnBaseItem = (itemData: ItemDataEntry) => {
+    if (itemData.id === 0) {
+      const safeGold = clampInt(goldPileAmount, 1, 0x7fffffff);
+      const goldItem = createGoldPkItem(safeGold);
+      dispatchSingle(goldItem, `${safeGold.toLocaleString('en-US')} Gold`);
+      return;
+    }
+
+    if (isGemItemId(itemData.id)) {
+      const gemEntry = catalogs?.gemByItemId.get(itemData.id);
+      if (gemEntry) {
+        handleSpawnGem(gemEntry, 1);
+        return;
+      }
+    }
+
+    const spawned = createBaseOrGemOrSigilPkItem(itemData, {
+      quality: baseQuality,
+      craftTier: baseQuality === 'crafted' ? baseCraftTier : 0,
+      identified,
+      iCreateLvl: Math.max(1, itemLevel),
+    });
+
+    if (isSocketableBaseItem(itemData)) {
+      applyConfiguredSockets(spawned);
+    }
+
+    dispatchSingle(spawned, itemData.name);
+  };
+
+  const showPreSocketReloadHint =
+    preSocketCount > 0 &&
+    preFillGemId === 0 &&
+    (activeTab === 'uniques' ||
+      activeTab === 'sets' ||
+      (activeTab === 'base' && (baseQuality === 'magic' || baseQuality === 'rare')));
+
+  const preSocketsApplyToTab =
+    activeTab === 'uniques' || activeTab === 'sets' || activeTab === 'base';
+
+  return (
+    <StonePanel
+      title="Sanctuary Item Forge"
+      subtitle="Spawn verified TH4 Uniques, full Sets, Grade I–X Gems, Rare Sigils, and Base Gear directly into your save"
+      headerRight={
+        lastForgedLabel ? (
+          <span className="inline-flex items-center gap-1.5 rounded border border-gold-dim/45 bg-gold/10 px-2.5 py-1 text-[11px] text-gold-bright">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            Forged: <strong className="max-w-[200px] truncate">{lastForgedLabel}</strong>
+          </span>
+        ) : undefined
+      }
+    >
+      {!catalogs ? (
+        <div className="stone-inset flex flex-col items-center justify-center rounded-md py-12 text-center">
+          <Anvil className="mb-3 h-7 w-7 animate-pulse text-gold-dim" aria-hidden="true" />
+          <p className="font-display text-sm text-parchment uppercase">
+            Loading TH4 Game Catalogs…
+          </p>
+          <p className="mt-1 text-xs text-ash">
+            Indexing 4,297 Uniques, 26 Sets, 120 Gems, 5 Sigils, and 2,895 Base Items.
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {/* Spawn Configurator Panel */}
+          <div className="stone-card rounded-md p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Anvil className="h-4 w-4 text-gold" aria-hidden="true" />
+                <h3 className="font-display text-xs font-semibold tracking-wider text-gold-bright uppercase">
+                  Spawn Configurator
+                </h3>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-ash">
+                <span>
+                  Target:{' '}
+                  <strong className="text-parchment">
+                    {targetContainer === 'invList'
+                      ? 'Backpack (10×7)'
+                      : targetContainer === 'sigilList'
+                        ? 'Sigil Bag (10×7)'
+                        : targetContainer === 'personalStash'
+                          ? 'Personal Stash (10×5)'
+                          : targetContainer === 'sharedStash'
+                            ? `Shared Stash Page ${stashPage + 1}`
+                            : 'Belt (8 Slots)'}
+                  </strong>
+                </span>
+                {preSocketsApplyToTab && preSocketCount > 0 && (
+                  <span className="rounded border border-rarity-gem/45 bg-rarity-gem/10 px-2 py-0.5 font-mono text-[10px] text-rarity-gem">
+                    {preSocketCount}S
+                    {selectedPreFillGem
+                      ? ` · ${selectedPreFillGem.typeName} ${formatRomanGrade(selectedPreFillGem.grade)}`
+                      : ' · Empty'}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+              {/* Target Container */}
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="forge-target"
+                  className="font-mono text-[11px] text-ash uppercase"
+                >
+                  Target Container
+                </label>
+                <div className="flex gap-1.5">
+                  <select
+                    id="forge-target"
+                    value={targetContainer}
+                    onChange={(e) => setTargetContainer(e.target.value as SpawnTargetContainer)}
+                    className="stone-input min-w-0 flex-1 rounded px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="invList">Backpack (10×7)</option>
+                    <option value="sigilList">Sigil Bag (10×7)</option>
+                    <option value="personalStash">Personal Stash (10×5)</option>
+                    <option value="sharedStash">Shared Stash (10×13)</option>
+                    <option value="spdList">Belt (8 Slots)</option>
+                  </select>
+
+                  {targetContainer === 'sharedStash' && (
+                    <select
+                      aria-label="Shared Stash Target Page"
+                      value={String(stashPage)}
+                      onChange={(e) => setStashPage(clampInt(Number(e.target.value), 0, 99))}
+                      className="stone-input w-24 shrink-0 rounded px-2 py-1.5 font-mono text-xs"
+                    >
+                      {Array.from({ length: 100 }, (_, i) => (
+                        <option key={i} value={String(i)}>
+                          Page {i + 1}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              {/* Item Level & Identified */}
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="forge-ilvl"
+                    className="font-mono text-[11px] text-ash uppercase"
+                  >
+                    Item Level (iCreateLvl)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setItemLevel(Math.max(1, heroLevel));
+                      setIlvlDirty(false);
+                    }}
+                    className="font-mono text-[10px] text-gold hover:text-gold-bright cursor-pointer"
+                    title={`Reset to Hero Level (${Math.max(1, heroLevel)})`}
+                  >
+                    Hero Lv {Math.max(1, heroLevel)}
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="forge-ilvl"
+                    type="number"
+                    min={1}
+                    max={255}
+                    value={itemLevel}
+                    onChange={(e) => {
+                      const parsed = Number.parseInt(e.target.value, 10);
+                      if (Number.isFinite(parsed)) {
+                        setItemLevel(clampInt(parsed, 1, 255));
+                        setIlvlDirty(true);
+                      }
+                    }}
+                    className="stone-input w-24 rounded px-2.5 py-1.5 font-mono text-xs"
+                  />
+                  <label
+                    htmlFor="forge-identified"
+                    className="stone-inset flex flex-1 cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-xs text-parchment select-none"
+                  >
+                    <input
+                      id="forge-identified"
+                      type="checkbox"
+                      checked={identified}
+                      onChange={(e) => setIdentified(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-gold cursor-pointer"
+                    />
+                    Identified
+                  </label>
+                </div>
+              </div>
+
+              {/* Pre-Socket Count 0..6 */}
+              <div className="flex flex-col gap-1">
+                <span className="font-mono text-[11px] text-ash uppercase">
+                  Pre-Sockets (0–{MAX_SOCKETS})
+                </span>
+                <div className="inline-flex rounded border border-gold-dim/40 bg-stone-recessed p-0.5">
+                  {SOCKET_COUNT_OPTIONS.map((cnt) => {
+                    const active = preSocketCount === cnt;
+                    return (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => setPreSocketCount(cnt)}
+                        className={`flex-1 rounded py-1 font-mono text-xs font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-gold/25 text-gold-bright ring-1 ring-gold/60'
+                            : 'text-ash hover:bg-stone-hover hover:text-parchment'
+                        }`}
+                        title={`Pre-configure spawned gear with ${cnt} socket${cnt === 1 ? '' : 's'}`}
+                      >
+                        {cnt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Optional Pre-Fill Gem */}
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="forge-prefill-gem"
+                    className="font-mono text-[11px] text-ash uppercase"
+                  >
+                    Pre-Fill Gem
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextOnlyX = !preFillGradeXOnly;
+                      setPreFillGradeXOnly(nextOnlyX);
+                      if (nextOnlyX && selectedPreFillGem && selectedPreFillGem.grade !== 10) {
+                        const gradeXMatch = catalogs.gems.find(
+                          (g) => g.typeName === selectedPreFillGem.typeName && g.grade === 10,
+                        );
+                        setPreFillGemId(gradeXMatch ? gradeXMatch.itemId : 0);
+                      }
+                    }}
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] transition-colors cursor-pointer ${
+                      preFillGradeXOnly
+                        ? 'border-gold bg-gold/20 text-gold-bright'
+                        : 'border-gold-dim/35 bg-stone-recessed text-ash hover:text-parchment'
+                    }`}
+                    title="Filter Pre-Fill Gem list to Grade X gems only"
+                  >
+                    {preFillGradeXOnly ? 'Grade X Only' : 'All Grades'}
+                  </button>
+                </div>
+                <select
+                  id="forge-prefill-gem"
+                  value={String(preFillGemId)}
+                  onChange={(e) => {
+                    const nextGemId = Number(e.target.value);
+                    setPreFillGemId(nextGemId);
+                    if (nextGemId > 0 && preSocketCount === 0) {
+                      setPreSocketCount(MAX_SOCKETS);
+                    }
+                  }}
+                  className="stone-input rounded px-2.5 py-1.5 text-xs"
+                >
+                  <option value="0">None (Empty Sockets)</option>
+                  {preFillGemOptions.map((g) => (
+                    <option key={g.itemId} value={String(g.itemId)}>
+                      {g.typeName} {formatRomanGrade(g.grade)} — Wpn: {g.weaponText} / Arm:{' '}
+                      {g.armorText}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Active Pre-Fill Gem Preview or Reload Hint */}
+            {selectedPreFillGem && preSocketCount > 0 && (
+              <div className="stone-inset mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded px-3 py-1.5 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 font-medium text-parchment">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: getGemColor(selectedPreFillGem.typeName) }}
+                    aria-hidden="true"
+                  />
+                  Auto-socketing {preSocketCount}× {selectedPreFillGem.typeName}{' '}
+                  {formatRomanGrade(selectedPreFillGem.grade)} on gear:
+                </span>
+                <span className="text-ash">
+                  <strong className="text-crimson-bright">Wpn:</strong>{' '}
+                  {selectedPreFillGem.weaponText}
+                  {' · '}
+                  <strong className="text-mana-bright">Arm:</strong> {selectedPreFillGem.armorText}
+                </span>
+              </div>
+            )}
+
+            {showPreSocketReloadHint && (
+              <div className="mt-2.5 flex items-center gap-2 rounded border border-rarity-rare/50 bg-rarity-rare/10 px-3 py-2 text-[11px] text-parchment">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rarity-rare" aria-hidden="true" />
+                <span>
+                  <strong className="text-rarity-rare">TH4 Reload Note:</strong> Empty extra sockets
+                  on Magic/Rare/Unique/Set items trim on reload — pick a{' '}
+                  <strong className="text-gold-bright">Pre-Fill Gem</strong> above so all{' '}
+                  {preSocketCount} sockets persist permanently.
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Mode Tabs */}
+          <div
+            role="tablist"
+            aria-label="Sanctuary Item Forge Modes"
+            className="flex flex-wrap gap-1.5 border-b border-gold-dim/35 pb-2.5"
+          >
+            {(
+              [
+                {
+                  id: 'uniques',
+                  label: 'Uniques',
+                  count: includeRawUniques ? catalogCounts.allUniques : catalogCounts.trueUniques,
+                  Icon: Crown,
+                  accent: 'text-rarity-unique',
+                },
+                {
+                  id: 'sets',
+                  label: 'Sets',
+                  count: `${catalogCounts.sets} / ${catalogCounts.setPieces}`,
+                  Icon: Sparkles,
+                  accent: 'text-rarity-set',
+                },
+                {
+                  id: 'gems',
+                  label: 'Gems',
+                  count: catalogCounts.gems,
+                  Icon: Gem,
+                  accent: 'text-rarity-gem',
+                },
+                {
+                  id: 'sigils',
+                  label: 'Sigils',
+                  count: catalogCounts.sigils,
+                  Icon: Flame,
+                  accent: 'text-rarity-sigil',
+                },
+                {
+                  id: 'base',
+                  label: 'Base Gear',
+                  count: catalogCounts.baseItems,
+                  Icon: Swords,
+                  accent: 'text-rarity-normal',
+                },
+              ] as const
+            ).map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-2 rounded border px-3.5 py-2 font-display text-xs font-semibold tracking-wider uppercase transition-all cursor-pointer ${
+                    isActive
+                      ? 'border-gold bg-stone-elevated text-gold-bright shadow-[var(--shadow-gold-glow)]'
+                      : 'border-gold-dim/30 bg-stone/70 text-ash hover:border-gold-dim/75 hover:bg-stone-hover hover:text-parchment'
+                  }`}
+                >
+                  <tab.Icon className={`h-3.5 w-3.5 ${tab.accent}`} aria-hidden="true" />
+                  <span>{tab.label}</span>
+                  <span className="rounded bg-obsidian/90 px-1.5 py-0.5 font-mono text-[10px] text-ash">
+                    {typeof tab.count === 'number' ? tab.count.toLocaleString('en-US') : tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search & Mode-Specific Filters Bar */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[220px] flex-1">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-rune"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    activeTab === 'uniques'
+                      ? 'Search 4,297 Uniques by name, base item, or uIdx…'
+                      : activeTab === 'sets'
+                        ? 'Search 26 Sets or 120 Set pieces by name or base item…'
+                        : activeTab === 'gems'
+                          ? 'Search Gems by family, grade, or weapon/armor bonus…'
+                          : activeTab === 'sigils'
+                            ? 'Filter Sigils by ID (2504–2508)…'
+                            : 'Search 2,895 Base items by name, type, or ID…'
+                  }
+                  className="stone-input w-full rounded py-2 pr-8 pl-9 text-xs"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-rune hover:text-parchment cursor-pointer"
+                    aria-label="Clear search"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {(activeTab === 'uniques' || activeTab === 'sets' || activeTab === 'base') && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    max={255}
+                    value={minLvlInput}
+                    onChange={(e) => setMinLvlInput(e.target.value)}
+                    placeholder="Min Lv"
+                    aria-label="Minimum Level"
+                    className="stone-input w-20 rounded px-2 py-2 font-mono text-xs"
+                  />
+                  <span className="text-xs text-rune">–</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={255}
+                    value={maxLvlInput}
+                    onChange={(e) => setMaxLvlInput(e.target.value)}
+                    placeholder="Max Lv"
+                    aria-label="Maximum Level"
+                    className="stone-input w-20 rounded px-2 py-2 font-mono text-xs"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Uniques Subtype Filter & Raw/Mismatched Toggle */}
+            {activeTab === 'uniques' && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ['all', 'All Types'],
+                      ['weapons', 'Weapons'],
+                      ['armor', 'Armor & Helms'],
+                      ['shields', 'Shields'],
+                      ['accessories', 'Jewelry / Belts / Gloves / Boots'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setUniqueSubtype(key)}
+                      className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        uniqueSubtype === key
+                          ? 'border-gold bg-gold/20 text-gold-bright'
+                          : 'border-gold-dim/30 bg-stone-recessed text-ash hover:border-gold-dim/70 hover:text-parchment'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <label
+                  htmlFor="forge-include-raw"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-rarity-rare/35 bg-stone-recessed px-2.5 py-1 text-[11px] text-ash select-none hover:border-rarity-rare/70 hover:text-parchment"
+                  title="Warning: Unmatched UniqueList rows (uidMatched === false) do not match a base ItemData iUid — they include unused, cancelled, or legacy entries that may render with unexpected base types or stats in TH4."
+                >
+                  <input
+                    id="forge-include-raw"
+                    type="checkbox"
+                    checked={includeRawUniques}
+                    onChange={(e) => setIncludeRawUniques(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-rarity-rare cursor-pointer"
+                  />
+                  <AlertTriangle className="h-3 w-3 text-rarity-rare" aria-hidden="true" />
+                  <span>Include raw/mismatched UniqueList rows</span>
+                </label>
+              </div>
+            )}
+
+            {/* Gems Grade & Family Filters */}
+            {activeTab === 'gems' && (
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setGemGradeFilter((prev) => (prev === 10 ? 'all' : 10))}
+                    className={`rounded border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                      gemGradeFilter === 10
+                        ? 'border-gold bg-gold/20 text-gold-bright'
+                        : 'border-gold-dim/35 bg-stone-recessed text-ash hover:text-parchment'
+                    }`}
+                  >
+                    Grade X Only
+                  </button>
+                  <select
+                    value={gemGradeFilter === 'all' ? 'all' : String(gemGradeFilter)}
+                    onChange={(e) =>
+                      setGemGradeFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
+                    }
+                    aria-label="Filter gems by grade"
+                    className="stone-input rounded px-2.5 py-1 font-mono text-xs"
+                  >
+                    <option value="all">All Grades (I–X)</option>
+                    {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((g) => (
+                      <option key={g} value={String(g)}>
+                        Grade {formatRomanGrade(g)} ({g})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setGemFamilyFilter('all')}
+                    className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                      gemFamilyFilter === 'all'
+                        ? 'border-gold bg-gold/20 text-gold-bright'
+                        : 'border-gold-dim/30 bg-stone-recessed text-ash hover:text-parchment'
+                    }`}
+                  >
+                    All 12 Families
+                  </button>
+                  {gemFamilies.map((fam) => {
+                    const active = gemFamilyFilter === fam;
+                    const color = getGemColor(fam);
+                    return (
+                      <button
+                        key={fam}
+                        type="button"
+                        onClick={() => setGemFamilyFilter((prev) => (prev === fam ? 'all' : fam))}
+                        className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'border-gold bg-stone-elevated text-parchment'
+                            : 'border-gold-dim/25 bg-stone-recessed text-ash hover:border-gold-dim/65 hover:text-parchment'
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: color }}
+                          aria-hidden="true"
+                        />
+                        {fam}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Sigils Quality Picker & Sigil Bag Hint */}
+            {activeTab === 'sigils' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-rarity-sigil/35 bg-rarity-sigil/8 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[11px] text-ash uppercase">Sigil Quality:</span>
+                  {(['rare', 'magic', 'normal'] as const).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => setSigilQuality(q)}
+                      className={`rounded border px-2.5 py-1 text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                        sigilQuality === q
+                          ? q === 'rare'
+                            ? 'border-rarity-rare bg-rarity-rare/20 text-rarity-rare'
+                            : q === 'magic'
+                              ? 'border-rarity-magic bg-rarity-magic/20 text-rarity-magic'
+                              : 'border-rarity-normal bg-rarity-normal/20 text-rarity-normal'
+                          : 'border-gold-dim/30 bg-stone-recessed text-ash hover:text-parchment'
+                      }`}
+                    >
+                      {q === 'rare' ? 'Rare (0x84 · MF 6500)' : q}
+                    </button>
+                  ))}
+                </div>
+
+                {targetContainer !== 'sigilList' && (
+                  <button
+                    type="button"
+                    onClick={() => setTargetContainer('sigilList')}
+                    className="btn-stone rounded px-2.5 py-1 text-[11px] uppercase"
+                  >
+                    Switch Target to Sigil Bag
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Base Gear Category & Quality Pickers */}
+            {activeTab === 'base' && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ['all', 'All Items'],
+                      ['weapons', 'Weapons'],
+                      ['armor', 'Armor / Helms'],
+                      ['accessories', 'Jewelry / Belts / Gloves / Boots'],
+                      ['misc', 'Consumables / Misc'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setBaseCategory(key)}
+                      className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        baseCategory === key
+                          ? 'border-gold bg-gold/20 text-gold-bright'
+                          : 'border-gold-dim/30 bg-stone-recessed text-ash hover:border-gold-dim/70 hover:text-parchment'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[11px] text-ash uppercase">Quality:</span>
+                  {(['normal', 'magic', 'rare', 'crafted'] as const).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => setBaseQuality(q)}
+                      className={`rounded border px-2 py-1 text-[11px] font-semibold capitalize transition-colors cursor-pointer ${
+                        baseQuality === q
+                          ? 'border-gold bg-gold/20 text-gold-bright'
+                          : 'border-gold-dim/30 bg-stone-recessed text-ash hover:text-parchment'
+                      }`}
+                    >
+                      {q}
+                    </button>
+                  ))}
+
+                  {baseQuality === 'crafted' && (
+                    <select
+                      aria-label="Craft Tier"
+                      value={String(baseCraftTier)}
+                      onChange={(e) =>
+                        setBaseCraftTier(clampInt(Number(e.target.value), 0, MAX_CRAFT_TIER))
+                      }
+                      className="stone-input rounded px-2 py-1 font-mono text-[11px]"
+                    >
+                      {Array.from({ length: MAX_CRAFT_TIER + 1 }, (_, t) => (
+                        <option key={t} value={String(t)}>
+                          Tier {t}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ================================================================
+              TAB 1: UNIQUES (Paginated 40/page)
+              ================================================================ */}
+          {activeTab === 'uniques' && (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ash">
+                <span>
+                  Showing{' '}
+                  <strong className="font-mono text-parchment">
+                    {filteredUniques.length === 0 ? 0 : pageStart + 1}–
+                    {Math.min(pageStart + PAGE_SIZE, filteredUniques.length)}
+                  </strong>{' '}
+                  of{' '}
+                  <strong className="font-mono text-parchment">
+                    {filteredUniques.length.toLocaleString('en-US')}
+                  </strong>{' '}
+                  Uniques
+                </span>
+                <PaginationControls
+                  page={safePage}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                />
+              </div>
+
+              {pagedUniques.length === 0 ? (
+                <div className="stone-inset rounded py-10 text-center text-xs text-ash">
+                  No Uniques match your search or level filter.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                  {pagedUniques.map((u) => {
+                    const base = catalogs.itemById.get(u.baseIdx);
+                    const activeGemBonus = selectedPreFillGem
+                      ? getGemBonusText(selectedPreFillGem, base)
+                      : null;
+
+                    return (
+                      <div
+                        key={u.uIdx}
+                        className="stone-card flex items-center justify-between gap-3 rounded px-3.5 py-2.5 transition-colors hover:border-rarity-unique/70"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate font-display text-sm font-semibold text-rarity-unique">
+                              {u.name}
+                            </span>
+                            {!u.uidMatched && (
+                              <span
+                                className="rounded border border-rarity-rare/50 bg-rarity-rare/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-rarity-rare uppercase"
+                                title="Raw/mismatched UniqueList row (uidMatched === false)"
+                              >
+                                Raw
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ash">
+                            <span className="text-parchment/85">
+                              {base?.name ?? `Base #${u.baseIdx}`}
+                            </span>
+                            <span className="text-rune">•</span>
+                            <span className="font-mono">Lv {u.minLvl}</span>
+                            <span className="text-rune">•</span>
+                            <span className="inline-flex items-center gap-0.5 font-mono">
+                              <Grid2x2 className="h-3 w-3 text-gold-dim" aria-hidden="true" />
+                              {u.w}×{u.h}
+                            </span>
+                            <span className="text-rune">•</span>
+                            <span className="font-mono text-rune">uIdx #{u.uIdx}</span>
+                          </div>
+
+                          {preSocketCount > 0 && activeGemBonus && (
+                            <div className="mt-1 truncate text-[10px] text-rarity-gem">
+                              +{preSocketCount}× {activeGemBonus}
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSpawnUnique(u)}
+                          className="btn-gold shrink-0 rounded px-3 py-1.5 text-[11px] uppercase"
+                        >
+                          <PackagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                          Spawn
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {totalPages > 1 && (
+                <div className="flex justify-end">
+                  <PaginationControls
+                    page={safePage}
+                    totalPages={totalPages}
+                    onPageChange={setPage}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB 2: SETS (26 Sets / 120 Pieces + Spawn Full Set)
+              ================================================================ */}
+          {activeTab === 'sets' && (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ash">
+                <span>
+                  Showing{' '}
+                  <strong className="font-mono text-parchment">{filteredSets.length}</strong> Sets (
+                  <strong className="font-mono text-parchment">
+                    {filteredSets.reduce((acc, g) => acc + g.pieces.length, 0)}
+                  </strong>{' '}
+                  pieces)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedSets({})}
+                    className="btn-stone rounded px-2 py-1 text-[11px]"
+                  >
+                    Expand All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next: Record<number, boolean> = {};
+                      for (const g of filteredSets) next[g.set.setId] = true;
+                      setCollapsedSets(next);
+                    }}
+                    className="btn-stone rounded px-2 py-1 text-[11px]"
+                  >
+                    Collapse All
+                  </button>
+                </div>
+              </div>
+
+              {filteredSets.length === 0 ? (
+                <div className="stone-inset rounded py-10 text-center text-xs text-ash">
+                  No Sets match your search or level filter.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                  {filteredSets.map(({ set, pieces, minLvl, maxLvl }) => {
+                    const isCollapsed = Boolean(collapsedSets[set.setId]);
+                    return (
+                      <div
+                        key={set.setId}
+                        className="stone-card overflow-hidden rounded-md border-rarity-set/35"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/25 bg-stone-elevated/70 px-3.5 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollapsedSets((prev) => ({
+                                ...prev,
+                                [set.setId]: !prev[set.setId],
+                              }))
+                            }
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+                          >
+                            {isCollapsed ? (
+                              <ChevronRight className="h-4 w-4 shrink-0 text-ash" />
+                            ) : (
+                              <ChevronDown className="h-4 w-4 shrink-0 text-ash" />
+                            )}
+                            <div className="min-w-0">
+                              <div className="truncate font-display text-sm font-semibold text-rarity-set">
+                                {set.name}
+                              </div>
+                              <div className="font-mono text-[10px] text-ash">
+                                {pieces.length} pieces · Lv{' '}
+                                {minLvl === maxLvl ? minLvl : `${minLvl}–${maxLvl}`} · Set #
+                                {set.setId}
+                              </div>
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSpawnFullSet(set, pieces)}
+                            className="btn-gold shrink-0 rounded px-3 py-1.5 text-[11px] uppercase"
+                            title={`Spawn all ${pieces.length} pieces of ${set.name} into target container`}
+                          >
+                            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                            Spawn Full Set ({pieces.length})
+                          </button>
+                        </div>
+
+                        {!isCollapsed && (
+                          <div className="divide-y divide-gold-dim/15 p-2">
+                            {pieces.map((piece) => {
+                              const base = catalogs.itemById.get(piece.baseIdx);
+                              return (
+                                <div
+                                  key={piece.uIdx}
+                                  className="flex items-center justify-between gap-2 px-2 py-1.5 hover:bg-stone-hover/40"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-xs font-semibold text-rarity-set/95">
+                                      {piece.name}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-ash">
+                                      <span>{base?.name ?? `Base #${piece.baseIdx}`}</span>
+                                      <span className="text-rune">•</span>
+                                      <span className="font-mono">Lv {piece.minLvl}</span>
+                                      <span className="text-rune">•</span>
+                                      <span className="font-mono">
+                                        {piece.w}×{piece.h}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSpawnUnique(piece)}
+                                    className="btn-stone shrink-0 rounded px-2.5 py-1 text-[11px] uppercase"
+                                  >
+                                    Spawn
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB 3: GEMS (120 Gems across 12 families × Grade I–X)
+              ================================================================ */}
+          {activeTab === 'gems' && (
+            <div className="flex flex-col gap-3">
+              <div className="text-xs text-ash">
+                Showing{' '}
+                <strong className="font-mono text-parchment">{filteredGems.length}</strong> of{' '}
+                <strong className="font-mono text-parchment">{catalogs.gems.length}</strong> Gems
+              </div>
+
+              {filteredGems.length === 0 ? (
+                <div className="stone-inset rounded py-10 text-center text-xs text-ash">
+                  No Gems match your current search, grade, or family filter.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                  {filteredGems.map((gem) => {
+                    const color = getGemColor(gem.typeName);
+                    return (
+                      <div
+                        key={gem.itemId}
+                        className="stone-card flex items-center justify-between gap-3 rounded px-3.5 py-2.5"
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          <span
+                            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-display text-xs font-bold text-white"
+                            style={{
+                              borderColor: color,
+                              background: `radial-gradient(circle at 35% 30%, ${color}, rgba(9,8,11,0.92) 85%)`,
+                              boxShadow: `0 0 10px ${color}55`,
+                            }}
+                          >
+                            {formatRomanGrade(gem.grade)}
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className="font-display text-sm font-semibold"
+                                style={{ color }}
+                              >
+                                {gem.typeName}
+                              </span>
+                              <span className="rounded bg-obsidian px-1.5 py-0.5 font-mono text-[10px] text-parchment">
+                                Grade {formatRomanGrade(gem.grade)}
+                              </span>
+                              <span className="font-mono text-[10px] text-rune">
+                                #{gem.itemId}
+                              </span>
+                            </div>
+
+                            <div className="mt-1 space-y-0.5 text-[11px]">
+                              <div className="truncate text-parchment/90" title={gem.weaponText}>
+                                <span className="font-mono text-[10px] text-crimson-bright uppercase">
+                                  Weapon:{' '}
+                                </span>
+                                {gem.weaponText}
+                              </div>
+                              <div className="truncate text-parchment/90" title={gem.armorText}>
+                                <span className="font-mono text-[10px] text-mana-bright uppercase">
+                                  Armor:{' '}
+                                </span>
+                                {gem.armorText}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 flex-col gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSpawnGem(gem, 1)}
+                            className="btn-gold rounded px-2.5 py-1 text-[11px] uppercase"
+                          >
+                            Spawn
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSpawnGem(gem, 6)}
+                            className="btn-stone rounded px-2.5 py-0.5 text-[10px] uppercase"
+                            title={`Spawn 6 copies of ${gem.name}`}
+                          >
+                            Spawn 6×
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB 4: SIGILS (5 Sigils: 2504..2508, default Rare 0x84 / iMF=6500)
+              ================================================================ */}
+          {activeTab === 'sigils' && (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {sigilEntries.map((sigil, idx) => (
+                  <div
+                    key={sigil.id}
+                    className="stone-card flex flex-col justify-between gap-3 rounded-md border-rarity-sigil/40 p-3.5"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-sm font-semibold text-rarity-sigil">
+                          {sigil.name} #{idx + 1}
+                        </span>
+                        <RarityBadge
+                          rarity={
+                            sigilQuality === 'rare'
+                              ? 'rare'
+                              : sigilQuality === 'magic'
+                                ? 'magic'
+                                : 'normal'
+                          }
+                          label={sigilQuality.toUpperCase()}
+                        />
+                      </div>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-ash">
+                        <span>ItemData #{sigil.id}</span>
+                        <span className="text-rune">•</span>
+                        <span>0x{sigil.id.toString(16).toUpperCase()}</span>
+                        <span className="text-rune">•</span>
+                        <span>
+                          {sigil.w}×{sigil.h}
+                        </span>
+                      </div>
+
+                      <p className="mt-2 text-[11px] leading-relaxed text-ash">
+                        {sigilQuality === 'rare'
+                          ? 'Spawns as Rare Sigil (flags 0x84, iMF 6500) with fresh RNG seed — rolls full Rare sigil affixes in TH4.'
+                          : sigilQuality === 'magic'
+                            ? 'Spawns as Magic Sigil (flags 0x40) with fresh RNG seed.'
+                            : 'Spawns as Normal plain Sigil (flags 0x10000).'}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSpawnSigil(sigil, 1)}
+                        className="btn-gold flex-1 rounded px-3 py-1.5 text-[11px] uppercase"
+                      >
+                        <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                        Spawn Sigil
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSpawnSigil(sigil, 5)}
+                        className="btn-stone rounded px-2.5 py-1.5 text-[11px] uppercase"
+                        title={`Spawn 5 copies of Sigil #${sigil.id}`}
+                      >
+                        5×
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB 5: BASE GEAR (2,895 Items, paginated 40/page)
+              ================================================================ */}
+          {activeTab === 'base' && (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ash">
+                <span>
+                  Showing{' '}
+                  <strong className="font-mono text-parchment">
+                    {filteredBaseItems.length === 0 ? 0 : pageStart + 1}–
+                    {Math.min(pageStart + PAGE_SIZE, filteredBaseItems.length)}
+                  </strong>{' '}
+                  of{' '}
+                  <strong className="font-mono text-parchment">
+                    {filteredBaseItems.length.toLocaleString('en-US')}
+                  </strong>{' '}
+                  Base Items
+                </span>
+                <PaginationControls
+                  page={safePage}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                />
+              </div>
+
+              {pagedBaseItems.length === 0 ? (
+                <div className="stone-inset rounded py-10 text-center text-xs text-ash">
+                  No Base items match your search, category, or level filter.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                  {pagedBaseItems.map((it) => {
+                    const isGold = it.id === 0;
+                    const socketable = isSocketableBaseItem(it);
+                    const dmg =
+                      it.minDmg > 0 || it.maxDmg > 0
+                        ? it.minDmg === it.maxDmg || it.maxDmg === 0
+                          ? `${it.minDmg || it.maxDmg}`
+                          : `${it.minDmg}–${it.maxDmg}`
+                        : null;
+                    const ac =
+                      it.minAC > 0 || it.maxAC > 0
+                        ? it.minAC === it.maxAC || it.maxAC === 0
+                          ? `${it.minAC || it.maxAC}`
+                          : `${it.minAC}–${it.maxAC}`
+                        : null;
+
+                    return (
+                      <div
+                        key={it.id}
+                        className="stone-card flex items-center justify-between gap-3 rounded px-3.5 py-2.5 transition-colors hover:border-gold/65"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`truncate font-display text-sm font-semibold ${
+                                isGold
+                                  ? 'text-gold-bright'
+                                  : isGemItemId(it.id)
+                                    ? 'text-rarity-gem'
+                                    : isSigilItemId(it.id)
+                                      ? 'text-rarity-sigil'
+                                      : baseQuality === 'rare'
+                                        ? 'text-rarity-rare'
+                                        : baseQuality === 'magic'
+                                          ? 'text-rarity-magic'
+                                          : baseQuality === 'crafted'
+                                            ? 'text-gold'
+                                            : 'text-rarity-normal'
+                              }`}
+                            >
+                              {it.name || `Item #${it.id}`}
+                            </span>
+                            <span className="font-mono text-[10px] text-rune">#{it.id}</span>
+                          </div>
+
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ash">
+                            <span className="font-mono">qLv {it.qlvl}</span>
+                            <span className="text-rune">•</span>
+                            <span className="font-mono">
+                              {it.w}×{it.h}
+                            </span>
+                            {dmg && (
+                              <>
+                                <span className="text-rune">•</span>
+                                <span className="inline-flex items-center gap-0.5 text-parchment/85">
+                                  <Swords className="h-3 w-3 text-crimson-bright" />
+                                  {dmg}
+                                </span>
+                              </>
+                            )}
+                            {ac && (
+                              <>
+                                <span className="text-rune">•</span>
+                                <span className="inline-flex items-center gap-0.5 text-parchment/85">
+                                  <Shield className="h-3 w-3 text-mana-bright" />
+                                  AC {ac}
+                                </span>
+                              </>
+                            )}
+                            {it.maxDur > 0 && (
+                              <>
+                                <span className="text-rune">•</span>
+                                <span className="font-mono">Dur {it.maxDur}</span>
+                              </>
+                            )}
+                            {socketable && preSocketCount > 0 && (
+                              <>
+                                <span className="text-rune">•</span>
+                                <span className="font-mono text-rarity-gem">
+                                  {preSocketCount}S
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          {isGold && (
+                            <div className="mt-1.5 flex items-center gap-1.5">
+                              <Coins className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
+                              <input
+                                type="number"
+                                min={1}
+                                max={MAX_GOLD_STACK_NORMAL}
+                                value={goldPileAmount}
+                                onChange={(e) => {
+                                  const v = Number.parseInt(e.target.value, 10);
+                                  if (Number.isFinite(v)) {
+                                    setGoldPileAmount(clampInt(v, 1, MAX_GOLD_STACK_NORMAL));
+                                  }
+                                }}
+                                aria-label="Gold Pile Amount"
+                                className="stone-input w-32 rounded px-2 py-0.5 font-mono text-[11px]"
+                              />
+                              <span className="font-mono text-[10px] text-rune">Gold</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSpawnBaseItem(it)}
+                          className="btn-gold shrink-0 rounded px-3 py-1.5 text-[11px] uppercase"
+                        >
+                          <PackagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                          Spawn
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {totalPages > 1 && (
+                <div className="flex justify-end">
+                  <PaginationControls
+                    page={safePage}
+                    totalPages={totalPages}
+                    onPageChange={setPage}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </StonePanel>
+  );
+}
+
+interface PaginationControlsProps {
+  page: number;
+  totalPages: number;
+  onPageChange: (nextPage: number) => void;
+}
+
+function PaginationControls({ page, totalPages, onPageChange }: PaginationControlsProps) {
+  return (
+    <div className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        disabled={page <= 1}
+        onClick={() => onPageChange(Math.max(1, page - 1))}
+        className="btn-stone rounded px-2.5 py-1 text-[11px]"
+      >
+        <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        Prev
+      </button>
+      <span className="px-2 font-mono text-xs text-parchment">
+        {page} / {totalPages}
+      </span>
+      <button
+        type="button"
+        disabled={page >= totalPages}
+        onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+        className="btn-stone rounded px-2.5 py-1 text-[11px]"
+      >
+        Next
+        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
