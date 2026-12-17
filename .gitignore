@@ -15,6 +15,10 @@ coverage/
 Thumbs.db
 npm-debug.log*
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # Diablo TH4 save files (keep test fixtures tracked if added)
 *.ssv
 !tests/fixtures/
