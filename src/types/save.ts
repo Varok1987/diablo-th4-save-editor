@@ -21,7 +21,7 @@ export type FixedTuple4 = [number, number, number, number];
  * Exact 64-byte (`0x40`) `PkItemStruct` (used for save versions >= 0x16; current v0.869 = 0x1F).
  */
 export interface PkItem {
-  /** +0x00 u16: Item format version (>= 5 current; 7 seen in v0.869 saves) */
+  /** +0x00 u16: Item format version (`7` native in v0.869; `>= 5` current socket rules) */
   wItemVer: number;
   /** +0x02 u16: Save version (0x1F = 31) */
   wSaveVer: number;
@@ -59,10 +59,10 @@ export interface PkItem {
   bEnchantType: number;
   /** +0x3D u8: Item enhancement/temper level */
   bEnchantLevel: number;
-  /** +0x3E u8: Preserved byte (`item + 0xF0`) */
-  bField3E: number;
-  /** +0x3F u8: Craft tier (`<= 8`) */
+  /** +0x3E u8: Craft tier (`<= 8`, read at `UnPackItem_64B` `0x01FE007A` -> `RecreateItem` `0x01E3CD74`) */
   bCraftTier: number;
+  /** +0x3F u8: Reserved/unused trailing byte (preserved bit-exact; property name retained for API compatibility) */
+  bField3E: number;
   /** Original 64-byte raw backup for lossless untouched round-trip */
   rawBytes?: Uint8Array;
 }

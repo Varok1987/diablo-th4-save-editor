@@ -179,12 +179,14 @@ export function describeItem(item: PkItem, catalogs: GameCatalogs | null): ItemD
     !isGem &&
     (isSigilItemId(item.wIndx) ||
       (base !== null && base.iMiscId === SIGIL_MISC_ID && base.iLoc === 7));
-  const isSet = hasUniqueFlag && unique !== null && unique.setId >= 0;
-  const isUnique = hasUniqueFlag && !isSet;
-  const isCrafted = !isGold && !isGem && (item.iCreateInfo & CREATE_INFO_FLAGS.CRAFTED) !== 0;
-
   const identified = getItemIdentified(item);
   const magical = getItemMagical(item);
+
+  const isSet =
+    hasUniqueFlag &&
+    (unique !== null ? unique.setId >= 0 : magical === ITEM_MAGICAL.UNIQUE_OR_SET);
+  const isUnique = hasUniqueFlag && !isSet;
+  const isCrafted = !isGold && !isGem && (item.iCreateInfo & CREATE_INFO_FLAGS.CRAFTED) !== 0;
 
   let rarity: ItemRarity;
   if (isGem) {
@@ -220,7 +222,9 @@ export function describeItem(item: PkItem, catalogs: GameCatalogs | null): ItemD
         ? gem.name
         : baseName;
 
-  const setName = isSet ? (setEntry?.name ?? `Set #${unique!.setId}`) : undefined;
+  const setName = isSet
+    ? (setEntry?.name ?? (unique ? `Set #${unique.setId}` : undefined))
+    : undefined;
 
   let subtitle: string;
   if (isGold) {

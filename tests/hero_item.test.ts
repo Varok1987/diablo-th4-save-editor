@@ -149,6 +149,9 @@ describe('PkItem 64-byte codec, item spawners & 6-socket gem insertion', () => {
 
     const bytes = pkItemToBytes(item);
     expect(bytes.byteLength).toBe(PKITEM_SIZE);
+    // Exact byte offsets per UnPackItem_64B (0x01FE007A): +0x3E = bCraftTier, +0x3F = trailing reserved byte
+    expect(bytes[0x3e]).toBe(6);
+    expect(bytes[0x3f]).toBe(0xa5);
 
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const parsed = parsePkItem(view, 0);
@@ -214,19 +217,33 @@ describe('PkItem 64-byte codec, item spawners & 6-socket gem insertion', () => {
       gemIds: sixGems,
     });
 
-    expect(spawned.wItemVer).toBe(5);
+    expect(spawned.wItemVer).toBe(7);
     expect(spawned.wSaveVer).toBe(0x1f);
-    expect(spawned.iCreateInfo).toBe(0x20);
+    expect(spawned.iCreateInfo).toBe(0x220); // UNIQUE_OR_SET (0x20) | NO_UNIQUE (0x200) per 0x01E36454
     expect(spawned.wIndx).toBe(durableUnique.baseIdx);
     expect(spawned.iUniqueId).toBe(durableUnique.uIdx);
     expect(spawned.iDurability).toBe(baseItem.maxDur);
     expect(spawned.iMaxDur).toBe(baseItem.maxDur);
     expect(spawned.iDurability).toBeGreaterThan(0);
-    expect(spawned.bId).toBe((3 << 1) | 1);
-    expect(getItemMagical(spawned)).toBe(3);
+    // Match RecreateUnique (0x01E363E3): True Unique (setId < 0) -> _iMagical = 2 -> bId = 0x05
+    expect(spawned.bId).toBe((2 << 1) | 1);
+    expect(getItemMagical(spawned)).toBe(2);
     expect(getItemIdentified(spawned)).toBe(true);
-    expect(spawned.iCreateLvl).toBe(90);
+    expect(spawned.iCreateLvl).toBe(Math.max(90, durableUnique.minLvl));
     expect(spawned.iSeed).toBe(0x12345678n);
+
+    // Passing iCreateLvl=1 for a high-minLvl Unique floors at unique.minLvl unless forceCreateLvl is set
+    const highLvUnique = catalogs.uniques.find((u) => u.setId === -1 && u.minLvl >= 50)!;
+    const floored = createUniqueOrSetPkItem(highLvUnique, catalogs.itemById.get(highLvUnique.baseIdx), {
+      iCreateLvl: 1,
+    });
+    expect(floored.iCreateLvl).toBe(highLvUnique.minLvl);
+    const forcedLow = createUniqueOrSetPkItem(
+      highLvUnique,
+      catalogs.itemById.get(highLvUnique.baseIdx),
+      { iCreateLvl: 1, forceCreateLvl: true },
+    );
+    expect(forcedLow.iCreateLvl).toBe(1);
     expect(spawned.bExtraSockets).toBe(6);
     expect(spawned.iSockets).toEqual(sixGems);
 
@@ -236,13 +253,16 @@ describe('PkItem 64-byte codec, item spawners & 6-socket gem insertion', () => {
     expect(reparsed.bExtraSockets).toBe(6);
     expect(reparsed.iUniqueId).toBe(durableUnique.uIdx);
 
-    // Set item check
+    // Set item check (setId >= 0 -> _iMagical = 3 -> bId = 0x07)
     const setUnique = catalogs.uniques.find((u) => u.setId >= 0)!;
     const setBase = catalogs.itemById.get(setUnique.baseIdx)!;
     const setItem = createUniqueOrSetPkItem(setUnique, setBase);
-    expect(setItem.iCreateInfo).toBe(0x20);
+    expect(setItem.wItemVer).toBe(7);
+    expect(setItem.iCreateInfo).toBe(0x220);
     expect(setItem.iUniqueId).toBe(setUnique.uIdx);
     expect(setItem.wIndx).toBe(setUnique.baseIdx);
+    expect(setItem.bId).toBe((3 << 1) | 1);
+    expect(getItemMagical(setItem)).toBe(3);
   });
 
   it('spawns Gems (iCreateInfo=0x10000) and Rare Sigils (iCreateInfo=0x84, iMF=6500, bId=0x05)', () => {

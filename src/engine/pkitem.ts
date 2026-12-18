@@ -12,7 +12,7 @@ import type { FixedTuple5, FixedTuple6, PkItem } from '../types/save';
 export const PKITEM_SIZE = 0x40; // 64 bytes
 export const EMPTY_ITEM_INDEX = 0xffff;
 export const ITEM_DATA_COUNT = 2895; // [0x030D9794] in v0.869
-export const CURRENT_ITEM_VER = 5;
+export const CURRENT_ITEM_VER = 7; // Native v0.869 item format version (RecreateItem checks >= 5 vs < 5)
 export const CURRENT_SAVE_VER = 0x1f; // 31
 
 export const GOLD_ITEM_INDEX = 0;
@@ -76,6 +76,8 @@ export interface CreateUniqueOptions {
   iCreateInfo?: number;
   iSeed?: bigint;
   iCreateLvl?: number;
+  /** When true, allow `iCreateLvl` below `unique.minLvl` instead of flooring at `unique.minLvl`. */
+  forceCreateLvl?: boolean;
   iMF?: number;
   magical?: number;
   identified?: boolean;
@@ -206,8 +208,8 @@ export function parsePkItem(view: DataView, offset = 0): PkItem {
 
   const bEnchantType = view.getUint8(offset + 0x3c);
   const bEnchantLevel = view.getUint8(offset + 0x3d);
-  const bField3E = view.getUint8(offset + 0x3e);
-  const bCraftTier = view.getUint8(offset + 0x3f);
+  const bCraftTier = view.getUint8(offset + 0x3e);
+  const bField3E = view.getUint8(offset + 0x3f);
 
   return {
     wItemVer,
@@ -285,8 +287,8 @@ export function serializePkItem(item: PkItem, out: Uint8Array, offset = 0): Uint
 
   view.setUint8(0x3c, item.bEnchantType & 0xff);
   view.setUint8(0x3d, item.bEnchantLevel & 0xff);
-  view.setUint8(0x3e, item.bField3E & 0xff);
-  view.setUint8(0x3f, item.bCraftTier & 0xff);
+  view.setUint8(0x3e, item.bCraftTier & 0xff);
+  view.setUint8(0x3f, item.bField3E & 0xff);
 
   return out;
 }
@@ -434,9 +436,14 @@ export function createUniqueOrSetPkItem(
   opts: CreateUniqueOptions = {},
 ): PkItem {
   const identified = opts.identified ?? true;
-  const magical = opts.magical ?? ITEM_MAGICAL.UNIQUE_OR_SET;
+  // Match `RecreateUnique` (`0x01E363E3`): True Unique (`setId < 0`) -> _iMagical = 2 (bId 0x05);
+  // Set item (`setId >= 0`) -> _iMagical = 3 (bId 0x07).
+  const defaultMagical = unique.setId >= 0 ? ITEM_MAGICAL.UNIQUE_OR_SET : ITEM_MAGICAL.RARE;
+  const magical = opts.magical ?? defaultMagical;
 
-  let createInfo = opts.iCreateInfo ?? CREATE_INFO_FLAGS.UNIQUE_OR_SET;
+  // Match `GetUniqueItem` (`0x01E36454`), which sets `iCreateInfo |= 0x200` (`0x220`) on repacked Uniques/Sets.
+  let createInfo =
+    opts.iCreateInfo ?? (CREATE_INFO_FLAGS.UNIQUE_OR_SET | CREATE_INFO_FLAGS.NO_UNIQUE);
   const enchantType = opts.enchantType ?? 0;
   const enchantLevel = opts.enchantLevel ?? 0;
   if (enchantType > 0 || enchantLevel > 0) {
@@ -462,7 +469,9 @@ export function createUniqueOrSetPkItem(
     wSaveVer: opts.wSaveVer ?? CURRENT_SAVE_VER,
     iCreateInfo: createInfo >>> 0,
     iSeed: opts.iSeed ?? generateItemSeed(),
-    iCreateLvl: opts.iCreateLvl ?? Math.max(unique.minLvl, 1),
+    iCreateLvl: opts.forceCreateLvl
+      ? Math.max(opts.iCreateLvl ?? 1, 1)
+      : Math.max(opts.iCreateLvl ?? 1, unique.minLvl, 1),
     iMF: opts.iMF ?? 0,
     wIndx: unique.baseIdx,
     iUniqueId: unique.uIdx,

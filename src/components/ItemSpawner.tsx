@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Anvil,
+  ArrowUpDown,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -12,6 +13,7 @@ import {
   Grid2x2,
   Layers,
   PackagePlus,
+  RotateCcw,
   Search,
   Shield,
   Sparkles,
@@ -54,14 +56,118 @@ export interface ItemSpawnerProps {
 }
 
 type ForgeTabId = 'uniques' | 'sets' | 'gems' | 'sigils' | 'base';
-type BaseCategoryFilter = 'all' | 'weapons' | 'armor' | 'accessories' | 'misc';
-type UniqueSubtypeFilter = 'all' | 'weapons' | 'armor' | 'shields' | 'accessories';
+type SlotCategoryFilter =
+  | 'all'
+  | 'weapons'
+  | 'armor'
+  | 'helms'
+  | 'shields'
+  | 'rings'
+  | 'amulets'
+  | 'belts'
+  | 'gloves'
+  | 'boots'
+  | 'consumables'
+  | 'quest';
+type WeaponSubFilter =
+  | 'all'
+  | '1h_swords'
+  | '2h_swords'
+  | 'axes'
+  | 'bows'
+  | '1h_maces'
+  | '2h_maces'
+  | 'staves'
+  | 'orbs'
+  | 'claws'
+  | 'throwing'
+  | 'traps'
+  | 'firearms';
+type ArmorSubFilter = 'all' | 'light' | 'medium' | 'heavy';
+type CatalogSortOption = 'name_asc' | 'lvl_asc' | 'lvl_desc' | 'id_asc';
 type BaseQualityOption = 'normal' | 'magic' | 'rare' | 'crafted';
 type SigilQualityOption = 'rare' | 'magic' | 'normal';
 
 const PAGE_SIZE = 40;
 const ROMAN_GRADES = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'] as const;
 const SOCKET_COUNT_OPTIONS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+const LEVEL_TIER_PRESETS: ReadonlyArray<{
+  readonly id: string;
+  readonly label: string;
+  readonly min: string;
+  readonly max: string;
+}> = [
+  { id: 'all', label: 'All Lv', min: '', max: '' },
+  { id: '1-20', label: '1–20', min: '1', max: '20' },
+  { id: '21-45', label: '21–45', min: '21', max: '45' },
+  { id: '46-70', label: '46–70', min: '46', max: '70' },
+  { id: '71+', label: '71+', min: '71', max: '' },
+];
+
+const UNIQUE_TIER1_TABS: ReadonlyArray<{
+  readonly id: SlotCategoryFilter;
+  readonly label: string;
+}> = [
+  { id: 'all', label: 'All' },
+  { id: 'weapons', label: 'Weapons' },
+  { id: 'armor', label: 'Armor' },
+  { id: 'helms', label: 'Helms' },
+  { id: 'shields', label: 'Shields' },
+  { id: 'rings', label: 'Rings' },
+  { id: 'amulets', label: 'Amulets' },
+  { id: 'belts', label: 'Belts' },
+  { id: 'gloves', label: 'Gloves' },
+  { id: 'boots', label: 'Boots' },
+];
+
+const BASE_TIER1_TABS: ReadonlyArray<{
+  readonly id: SlotCategoryFilter;
+  readonly label: string;
+}> = [
+  ...UNIQUE_TIER1_TABS,
+  { id: 'consumables', label: 'Consumables / Misc' },
+  { id: 'quest', label: 'Quest / Special' },
+];
+
+const WEAPON_SUB_TABS: ReadonlyArray<{
+  readonly id: WeaponSubFilter;
+  readonly label: string;
+}> = [
+  { id: 'all', label: 'All Weapons' },
+  { id: '1h_swords', label: '1H Swords & Daggers' },
+  { id: '2h_swords', label: '2H Swords' },
+  { id: 'axes', label: 'Axes' },
+  { id: 'bows', label: 'Bows' },
+  { id: '1h_maces', label: '1H Clubs & Maces' },
+  { id: '2h_maces', label: '2H Mauls & Maces' },
+  { id: 'staves', label: 'Staves' },
+  { id: 'orbs', label: 'Orbs / Spheres' },
+  { id: 'claws', label: 'Claws' },
+  { id: 'throwing', label: 'Throwing & Flasks' },
+  { id: 'traps', label: 'Traps' },
+  { id: 'firearms', label: 'Firearms' },
+];
+
+const ARMOR_SUB_TABS: ReadonlyArray<{
+  readonly id: ArmorSubFilter;
+  readonly label: string;
+}> = [
+  { id: 'all', label: 'All Armor' },
+  { id: 'light', label: 'Light Armor' },
+  { id: 'medium', label: 'Medium Armor' },
+  { id: 'heavy', label: 'Heavy Armor' },
+];
+
+const SORT_OPTIONS: ReadonlyArray<{
+  readonly id: CatalogSortOption;
+  readonly label: string;
+}> = [
+  { id: 'name_asc', label: 'Name A–Z' },
+  { id: 'lvl_asc', label: 'Min Lv ↑' },
+  { id: 'lvl_desc', label: 'Min Lv ↓' },
+  { id: 'id_asc', label: 'ID' },
+];
 
 const GEM_FAMILY_COLORS: Readonly<Record<string, string>> = {
   Ruby: '#ef4444',
@@ -86,40 +192,56 @@ function getGemColor(typeName: string): string {
   return GEM_FAMILY_COLORS[typeName] ?? '#e066ff';
 }
 
-function classifyBaseCategory(item: ItemDataEntry): Exclude<BaseCategoryFilter, 'all'> {
+function classifySlotCategory(
+  item: ItemDataEntry | undefined,
+): Exclude<SlotCategoryFilter, 'all'> | null {
+  if (!item) return null;
   if (item.iClass === 1) return 'weapons';
-  if (item.iClass === 2 && (item.iLoc === 1 || item.iLoc === 3 || item.iLoc === 4)) {
-    return 'armor';
-  }
+  if (item.iLoc === 3) return 'armor';
+  if (item.iLoc === 4) return 'helms';
+  if (item.iType === 5) return 'shields';
+  if (item.iLoc === 5) return 'rings';
+  if (item.iLoc === 6) return 'amulets';
+  if (item.iLoc === 9) return 'belts';
+  if (item.iLoc === 10) return 'gloves';
+  if (item.iLoc === 11) return 'boots';
+  if (item.iClass === 5) return 'quest';
   if (
-    item.iLoc === 5 ||
-    item.iLoc === 6 ||
-    item.iLoc === 9 ||
-    item.iLoc === 10 ||
-    item.iLoc === 11
+    (item.iClass === 3 &&
+      item.iLoc === 7 &&
+      !isGemItemId(item.id) &&
+      !isSigilItemId(item.id)) ||
+    item.iClass === 4
   ) {
-    return 'accessories';
+    return 'consumables';
   }
-  return 'misc';
+  return null;
 }
 
-function classifyUniqueSubtype(
-  base: ItemDataEntry | undefined,
-): Exclude<UniqueSubtypeFilter, 'all'> | null {
-  if (!base) return null;
-  if (base.iClass === 1) return 'weapons';
-  if (base.iClass === 2 && base.iLoc === 1) return 'shields';
-  if (base.iClass === 2 && (base.iLoc === 3 || base.iLoc === 4)) return 'armor';
-  if (
-    base.iLoc === 5 ||
-    base.iLoc === 6 ||
-    base.iLoc === 9 ||
-    base.iLoc === 10 ||
-    base.iLoc === 11
-  ) {
-    return 'accessories';
-  }
-  return 'armor';
+function classifyWeaponSub(
+  item: ItemDataEntry | undefined,
+): Exclude<WeaponSubFilter, 'all'> | null {
+  if (!item || item.iClass !== 1) return null;
+  if (item.iType === 1) return item.iLoc === 2 ? '2h_swords' : '1h_swords';
+  if (item.iType === 2) return 'axes';
+  if (item.iType === 3) return 'bows';
+  if (item.iType === 4) return item.iLoc === 2 ? '2h_maces' : '1h_maces';
+  if (item.iType === 10) return item.iLoc === 1 ? 'orbs' : 'staves';
+  if (item.iType === 20) return 'claws';
+  if (item.iType === 18 || item.iType === 21 || item.iType === 22) return 'throwing';
+  if (item.iType === 19) return 'traps';
+  if (item.iType === 23) return 'firearms';
+  return null;
+}
+
+function classifyArmorSub(
+  item: ItemDataEntry | undefined,
+): Exclude<ArmorSubFilter, 'all'> | null {
+  if (!item || item.iLoc !== 3) return null;
+  if (item.iType === 6) return 'light';
+  if (item.iType === 8) return 'medium';
+  if (item.iType === 9) return 'heavy';
+  return null;
 }
 
 function isSocketableBaseItem(item: ItemDataEntry): boolean {
@@ -154,11 +276,17 @@ export function ItemSpawner({
 
   // Mode-specific filter controls
   const [includeRawUniques, setIncludeRawUniques] = useState<boolean>(false);
-  const [uniqueSubtype, setUniqueSubtype] = useState<UniqueSubtypeFilter>('all');
+  const [uniqueSlot, setUniqueSlot] = useState<SlotCategoryFilter>('all');
+  const [uniqueWeaponSub, setUniqueWeaponSub] = useState<WeaponSubFilter>('all');
+  const [uniqueArmorSub, setUniqueArmorSub] = useState<ArmorSubFilter>('all');
+  const [uniqueSort, setUniqueSort] = useState<CatalogSortOption>('name_asc');
   const [gemGradeFilter, setGemGradeFilter] = useState<number | 'all'>(10);
   const [gemFamilyFilter, setGemFamilyFilter] = useState<string>('all');
   const [sigilQuality, setSigilQuality] = useState<SigilQualityOption>('rare');
-  const [baseCategory, setBaseCategory] = useState<BaseCategoryFilter>('all');
+  const [baseSlot, setBaseSlot] = useState<SlotCategoryFilter>('all');
+  const [baseWeaponSub, setBaseWeaponSub] = useState<WeaponSubFilter>('all');
+  const [baseArmorSub, setBaseArmorSub] = useState<ArmorSubFilter>('all');
+  const [baseSort, setBaseSort] = useState<CatalogSortOption>('name_asc');
   const [baseQuality, setBaseQuality] = useState<BaseQualityOption>('rare');
   const [baseCraftTier, setBaseCraftTier] = useState<number>(1);
   const [goldPileAmount, setGoldPileAmount] = useState<number>(100_000);
@@ -187,7 +315,7 @@ export function ItemSpawner({
     }
   }, [heroLevel, ilvlDirty]);
 
-  // Reset pagination whenever filters or active mode change
+  // Reset pagination whenever filters, sub-tabs, or sort change
   useEffect(() => {
     setPage(1);
   }, [
@@ -196,10 +324,16 @@ export function ItemSpawner({
     minLvlInput,
     maxLvlInput,
     includeRawUniques,
-    uniqueSubtype,
+    uniqueSlot,
+    uniqueWeaponSub,
+    uniqueArmorSub,
+    uniqueSort,
     gemGradeFilter,
     gemFamilyFilter,
-    baseCategory,
+    baseSlot,
+    baseWeaponSub,
+    baseArmorSub,
+    baseSort,
   ]);
 
   // Catalog derived collections
@@ -263,8 +397,8 @@ export function ItemSpawner({
     [catalogs, preFillGemId],
   );
 
-  // Filtered Uniques
-  const filteredUniques = useMemo(() => {
+  // Uniques pool matching search + level range + raw toggle (used for live Tier 1 / Tier 2 counts)
+  const uniqueSearchPool = useMemo(() => {
     if (!catalogs || activeTab !== 'uniques') return [] as UniqueEntry[];
     const q = searchQuery.trim().toLowerCase();
     const minLvl = parseOptionalInt(minLvlInput);
@@ -276,27 +410,116 @@ export function ItemSpawner({
       if (minLvl !== null && u.minLvl < minLvl) return false;
       if (maxLvl !== null && u.minLvl > maxLvl) return false;
 
-      const base = catalogs.itemById.get(u.baseIdx);
-      if (uniqueSubtype !== 'all') {
-        const sub = classifyUniqueSubtype(base);
-        if (sub !== uniqueSubtype) return false;
-      }
-
       if (q.length > 0) {
+        const base = catalogs.itemById.get(u.baseIdx);
         const baseName = base?.name ?? '';
         const hay = `${u.name} ${baseName} ${u.uIdx} ${u.baseIdx}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
+  }, [catalogs, activeTab, searchQuery, minLvlInput, maxLvlInput, includeRawUniques]);
+
+  const uniqueCategoryCounts = useMemo(() => {
+    const tier1: Record<SlotCategoryFilter, number> = {
+      all: uniqueSearchPool.length,
+      weapons: 0,
+      armor: 0,
+      helms: 0,
+      shields: 0,
+      rings: 0,
+      amulets: 0,
+      belts: 0,
+      gloves: 0,
+      boots: 0,
+      consumables: 0,
+      quest: 0,
+    };
+    const weaponSubs: Record<WeaponSubFilter, number> = {
+      all: 0,
+      '1h_swords': 0,
+      '2h_swords': 0,
+      axes: 0,
+      bows: 0,
+      '1h_maces': 0,
+      '2h_maces': 0,
+      staves: 0,
+      orbs: 0,
+      claws: 0,
+      throwing: 0,
+      traps: 0,
+      firearms: 0,
+    };
+    const armorSubs: Record<ArmorSubFilter, number> = {
+      all: 0,
+      light: 0,
+      medium: 0,
+      heavy: 0,
+    };
+
+    if (!catalogs) return { tier1, weaponSubs, armorSubs };
+
+    for (const u of uniqueSearchPool) {
+      const base = catalogs.itemById.get(u.baseIdx);
+      const slot = classifySlotCategory(base);
+      if (slot) {
+        tier1[slot]++;
+        if (slot === 'weapons') {
+          weaponSubs.all++;
+          const wSub = classifyWeaponSub(base);
+          if (wSub) weaponSubs[wSub]++;
+        } else if (slot === 'armor') {
+          armorSubs.all++;
+          const aSub = classifyArmorSub(base);
+          if (aSub) armorSubs[aSub]++;
+        }
+      }
+    }
+
+    return { tier1, weaponSubs, armorSubs };
+  }, [catalogs, uniqueSearchPool]);
+
+  // Filtered & Sorted Uniques
+  const filteredUniques = useMemo(() => {
+    if (!catalogs || activeTab !== 'uniques') return [] as UniqueEntry[];
+
+    const matched = uniqueSearchPool.filter((u) => {
+      if (uniqueSlot === 'all') return true;
+      const base = catalogs.itemById.get(u.baseIdx);
+      const slot = classifySlotCategory(base);
+      if (slot !== uniqueSlot) return false;
+      if (uniqueSlot === 'weapons' && uniqueWeaponSub !== 'all') {
+        return classifyWeaponSub(base) === uniqueWeaponSub;
+      }
+      if (uniqueSlot === 'armor' && uniqueArmorSub !== 'all') {
+        return classifyArmorSub(base) === uniqueArmorSub;
+      }
+      return true;
+    });
+
+    const sorted = [...matched];
+    sorted.sort((a, b) => {
+      switch (uniqueSort) {
+        case 'lvl_asc':
+          return a.minLvl - b.minLvl || a.name.localeCompare(b.name) || a.uIdx - b.uIdx;
+        case 'lvl_desc':
+          return b.minLvl - a.minLvl || a.name.localeCompare(b.name) || a.uIdx - b.uIdx;
+        case 'id_asc':
+          return a.uIdx - b.uIdx;
+        case 'name_asc':
+        default:
+          return a.name.localeCompare(b.name) || a.minLvl - b.minLvl || a.uIdx - b.uIdx;
+      }
+    });
+    return sorted;
   }, [
     catalogs,
     activeTab,
-    searchQuery,
-    minLvlInput,
-    maxLvlInput,
-    includeRawUniques,
-    uniqueSubtype,
+    uniqueSearchPool,
+    uniqueSlot,
+    uniqueWeaponSub,
+    uniqueArmorSub,
+    uniqueSort,
   ]);
 
   // Filtered Sets (grouped by SetEntry with resolved UniqueEntry pieces)
@@ -373,15 +596,14 @@ export function ItemSpawner({
     });
   }, [catalogs, activeTab, searchQuery]);
 
-  // Filtered Base Gear
-  const filteredBaseItems = useMemo(() => {
+  // Base Gear pool matching search + level range (used for live Tier 1 / Tier 2 counts)
+  const baseSearchPool = useMemo(() => {
     if (!catalogs || activeTab !== 'base') return [] as ItemDataEntry[];
     const q = searchQuery.trim().toLowerCase();
     const minLvl = parseOptionalInt(minLvlInput);
     const maxLvl = parseOptionalInt(maxLvlInput);
 
     return catalogs.items.filter((it) => {
-      if (baseCategory !== 'all' && classifyBaseCategory(it) !== baseCategory) return false;
       if (minLvl !== null && it.qlvl < minLvl) return false;
       if (maxLvl !== null && it.qlvl > maxLvl) return false;
       if (q.length > 0) {
@@ -390,7 +612,97 @@ export function ItemSpawner({
       }
       return true;
     });
-  }, [catalogs, activeTab, searchQuery, minLvlInput, maxLvlInput, baseCategory]);
+  }, [catalogs, activeTab, searchQuery, minLvlInput, maxLvlInput]);
+
+  const baseCategoryCounts = useMemo(() => {
+    const tier1: Record<SlotCategoryFilter, number> = {
+      all: baseSearchPool.length,
+      weapons: 0,
+      armor: 0,
+      helms: 0,
+      shields: 0,
+      rings: 0,
+      amulets: 0,
+      belts: 0,
+      gloves: 0,
+      boots: 0,
+      consumables: 0,
+      quest: 0,
+    };
+    const weaponSubs: Record<WeaponSubFilter, number> = {
+      all: 0,
+      '1h_swords': 0,
+      '2h_swords': 0,
+      axes: 0,
+      bows: 0,
+      '1h_maces': 0,
+      '2h_maces': 0,
+      staves: 0,
+      orbs: 0,
+      claws: 0,
+      throwing: 0,
+      traps: 0,
+      firearms: 0,
+    };
+    const armorSubs: Record<ArmorSubFilter, number> = {
+      all: 0,
+      light: 0,
+      medium: 0,
+      heavy: 0,
+    };
+
+    for (const it of baseSearchPool) {
+      const slot = classifySlotCategory(it);
+      if (slot) {
+        tier1[slot]++;
+        if (slot === 'weapons') {
+          weaponSubs.all++;
+          const wSub = classifyWeaponSub(it);
+          if (wSub) weaponSubs[wSub]++;
+        } else if (slot === 'armor') {
+          armorSubs.all++;
+          const aSub = classifyArmorSub(it);
+          if (aSub) armorSubs[aSub]++;
+        }
+      }
+    }
+
+    return { tier1, weaponSubs, armorSubs };
+  }, [baseSearchPool]);
+
+  // Filtered & Sorted Base Gear
+  const filteredBaseItems = useMemo(() => {
+    if (!catalogs || activeTab !== 'base') return [] as ItemDataEntry[];
+
+    const matched = baseSearchPool.filter((it) => {
+      if (baseSlot === 'all') return true;
+      const slot = classifySlotCategory(it);
+      if (slot !== baseSlot) return false;
+      if (baseSlot === 'weapons' && baseWeaponSub !== 'all') {
+        return classifyWeaponSub(it) === baseWeaponSub;
+      }
+      if (baseSlot === 'armor' && baseArmorSub !== 'all') {
+        return classifyArmorSub(it) === baseArmorSub;
+      }
+      return true;
+    });
+
+    const sorted = [...matched];
+    sorted.sort((a, b) => {
+      switch (baseSort) {
+        case 'lvl_asc':
+          return a.qlvl - b.qlvl || a.name.localeCompare(b.name) || a.id - b.id;
+        case 'lvl_desc':
+          return b.qlvl - a.qlvl || a.name.localeCompare(b.name) || a.id - b.id;
+        case 'id_asc':
+          return a.id - b.id;
+        case 'name_asc':
+        default:
+          return a.name.localeCompare(b.name) || a.qlvl - b.qlvl || a.id - b.id;
+      }
+    });
+    return sorted;
+  }, [catalogs, activeTab, baseSearchPool, baseSlot, baseWeaponSub, baseArmorSub, baseSort]);
 
   // Pagination helpers for Uniques and Base Gear
   const paginatedTotal =
@@ -452,7 +764,7 @@ export function ItemSpawner({
     const baseData = catalogs?.itemById.get(unique.baseIdx) ?? null;
     const item = createUniqueOrSetPkItem(unique, baseData, {
       identified,
-      iCreateLvl: Math.max(1, itemLevel),
+      iCreateLvl: Math.max(itemLevel, unique.minLvl, 1),
     });
     return applyConfiguredSockets(item);
   };
@@ -941,53 +1253,304 @@ export function ItemSpawner({
                   />
                 </div>
               )}
+
+              {(activeTab === 'uniques' || activeTab === 'base') && (
+                <div className="flex items-center gap-1.5">
+                  <ArrowUpDown className="h-3.5 w-3.5 text-gold-dim" aria-hidden="true" />
+                  <select
+                    aria-label="Sort items"
+                    value={activeTab === 'uniques' ? uniqueSort : baseSort}
+                    onChange={(e) => {
+                      const next = e.target.value as CatalogSortOption;
+                      if (activeTab === 'uniques') {
+                        setUniqueSort(next);
+                      } else {
+                        setBaseSort(next);
+                      }
+                    }}
+                    className="stone-input rounded px-2.5 py-2 text-xs"
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        Sort: {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
-            {/* Uniques Subtype Filter & Raw/Mismatched Toggle */}
-            {activeTab === 'uniques' && (
+            {/* Level Tier Quick Chips + Contextual Right Controls (Uniques & Base Gear) */}
+            {(activeTab === 'uniques' || activeTab === 'base') && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      ['all', 'All Types'],
-                      ['weapons', 'Weapons'],
-                      ['armor', 'Armor & Helms'],
-                      ['shields', 'Shields'],
-                      ['accessories', 'Jewelry / Belts / Gloves / Boots'],
-                    ] as const
-                  ).map(([key, label]) => (
+                  <span className="font-mono text-[10px] tracking-wider text-ash uppercase">
+                    Level:
+                  </span>
+                  {LEVEL_TIER_PRESETS.map((preset) => {
+                    const isActive =
+                      minLvlInput.trim() === preset.min && maxLvlInput.trim() === preset.max;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setMinLvlInput(preset.min);
+                          setMaxLvlInput(preset.max);
+                        }}
+                        className={`rounded border px-2 py-0.5 font-mono text-[11px] font-medium transition-colors cursor-pointer ${
+                          isActive
+                            ? 'border-gold bg-gold/20 text-gold-bright'
+                            : 'border-gold-dim/30 bg-stone-recessed text-ash hover:border-gold-dim/70 hover:text-parchment'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+
+                  {(searchQuery.trim() !== '' ||
+                    minLvlInput.trim() !== '' ||
+                    maxLvlInput.trim() !== '' ||
+                    (activeTab === 'uniques'
+                      ? uniqueSlot !== 'all'
+                      : baseSlot !== 'all')) && (
                     <button
-                      key={key}
                       type="button"
-                      onClick={() => setUniqueSubtype(key)}
-                      className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                        uniqueSubtype === key
-                          ? 'border-gold bg-gold/20 text-gold-bright'
-                          : 'border-gold-dim/30 bg-stone-recessed text-ash hover:border-gold-dim/70 hover:text-parchment'
-                      }`}
+                      onClick={() => {
+                        setSearchQuery('');
+                        setMinLvlInput('');
+                        setMaxLvlInput('');
+                        if (activeTab === 'uniques') {
+                          setUniqueSlot('all');
+                          setUniqueWeaponSub('all');
+                          setUniqueArmorSub('all');
+                        } else {
+                          setBaseSlot('all');
+                          setBaseWeaponSub('all');
+                          setBaseArmorSub('all');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-gold-dim/35 bg-stone/70 px-2 py-0.5 text-[11px] text-ash transition-colors hover:border-gold hover:text-gold-bright cursor-pointer"
+                      title="Clear search, level range, and slot filters"
                     >
-                      {label}
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      Reset
                     </button>
-                  ))}
+                  )}
                 </div>
 
-                <label
-                  htmlFor="forge-include-raw"
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-rarity-rare/35 bg-stone-recessed px-2.5 py-1 text-[11px] text-ash select-none hover:border-rarity-rare/70 hover:text-parchment"
-                  title="Warning: Unmatched UniqueList rows (uidMatched === false) do not match a base ItemData iUid — they include unused, cancelled, or legacy entries that may render with unexpected base types or stats in TH4."
-                >
-                  <input
-                    id="forge-include-raw"
-                    type="checkbox"
-                    checked={includeRawUniques}
-                    onChange={(e) => setIncludeRawUniques(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-rarity-rare cursor-pointer"
-                  />
-                  <AlertTriangle className="h-3 w-3 text-rarity-rare" aria-hidden="true" />
-                  <span>Include raw/mismatched UniqueList rows</span>
-                </label>
+                {activeTab === 'uniques' && (
+                  <label
+                    htmlFor="forge-include-raw"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-rarity-rare/35 bg-stone-recessed px-2.5 py-1 text-[11px] text-ash select-none hover:border-rarity-rare/70 hover:text-parchment"
+                    title="Warning: Unmatched UniqueList rows (uidMatched === false) do not match a base ItemData iUid — they include unused, cancelled, or legacy entries that may render with unexpected base types or stats in TH4."
+                  >
+                    <input
+                      id="forge-include-raw"
+                      type="checkbox"
+                      checked={includeRawUniques}
+                      onChange={(e) => setIncludeRawUniques(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-rarity-rare cursor-pointer"
+                    />
+                    <AlertTriangle className="h-3 w-3 text-rarity-rare" aria-hidden="true" />
+                    <span>Include raw/mismatched UniqueList rows</span>
+                  </label>
+                )}
+
+                {activeTab === 'base' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] text-ash uppercase">Quality:</span>
+                    {(['normal', 'magic', 'rare', 'crafted'] as const).map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => setBaseQuality(q)}
+                        className={`rounded border px-2 py-0.5 text-[11px] font-semibold capitalize transition-colors cursor-pointer ${
+                          baseQuality === q
+                            ? 'border-gold bg-gold/20 text-gold-bright'
+                            : 'border-gold-dim/30 bg-stone-recessed text-ash hover:text-parchment'
+                        }`}
+                      >
+                        {q}
+                      </button>
+                    ))}
+
+                    {baseQuality === 'crafted' && (
+                      <select
+                        aria-label="Craft Tier"
+                        value={String(baseCraftTier)}
+                        onChange={(e) =>
+                          setBaseCraftTier(clampInt(Number(e.target.value), 0, MAX_CRAFT_TIER))
+                        }
+                        className="stone-input rounded px-2 py-0.5 font-mono text-[11px]"
+                      >
+                        {Array.from({ length: MAX_CRAFT_TIER + 1 }, (_, t) => (
+                          <option key={t} value={String(t)}>
+                            Tier {t}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
               </div>
             )}
+
+            {/* 2-Tier Granular Slot & Sub-Type Navigation Bar (Uniques & Base Gear) */}
+            {(activeTab === 'uniques' || activeTab === 'base') && (() => {
+              const isUniques = activeTab === 'uniques';
+              const tier1Tabs = isUniques ? UNIQUE_TIER1_TABS : BASE_TIER1_TABS;
+              const activeSlot = isUniques ? uniqueSlot : baseSlot;
+              const activeWeaponSub = isUniques ? uniqueWeaponSub : baseWeaponSub;
+              const activeArmorSub = isUniques ? uniqueArmorSub : baseArmorSub;
+              const counts = isUniques ? uniqueCategoryCounts : baseCategoryCounts;
+
+              const selectSlot = (nextSlot: SlotCategoryFilter) => {
+                if (isUniques) {
+                  setUniqueSlot(nextSlot);
+                  setUniqueWeaponSub('all');
+                  setUniqueArmorSub('all');
+                } else {
+                  setBaseSlot(nextSlot);
+                  setBaseWeaponSub('all');
+                  setBaseArmorSub('all');
+                }
+              };
+
+              return (
+                <div className="flex flex-col gap-1.5">
+                  {/* Tier 1 — Main Equipment Slot / Category Tabs */}
+                  <div
+                    role="tablist"
+                    aria-label={isUniques ? 'Unique item slot categories' : 'Base gear categories'}
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {tier1Tabs.map((tab) => {
+                      const isActive = activeSlot === tab.id;
+                      const count = counts.tier1[tab.id];
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => selectSlot(tab.id)}
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                            isActive
+                              ? 'border-gold bg-gold/20 text-gold-bright shadow-[inset_0_1px_0_rgba(255,236,179,0.22)]'
+                              : count === 0
+                                ? 'border-gold-dim/18 bg-stone-recessed/50 text-rune hover:border-gold-dim/45 hover:text-ash'
+                                : 'border-gold-dim/32 bg-stone-recessed text-ash hover:border-gold-dim/75 hover:bg-stone-hover/70 hover:text-parchment'
+                          }`}
+                        >
+                          <span>{tab.label}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                              isActive
+                                ? 'bg-obsidian/80 text-gold-bright'
+                                : 'bg-obsidian/70 text-rune'
+                            }`}
+                          >
+                            {count.toLocaleString('en-US')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Tier 2 — Contextual Sub-Tabs for Weapons */}
+                  {activeSlot === 'weapons' && (
+                    <div
+                      role="tablist"
+                      aria-label="Weapon sub-types"
+                      className="stone-inset flex flex-wrap items-center gap-1.5 rounded border-l-2 border-l-gold/80 px-2.5 py-2"
+                    >
+                      <span className="mr-0.5 inline-flex items-center gap-1 font-mono text-[10px] tracking-wider text-gold uppercase">
+                        <Swords className="h-3 w-3" aria-hidden="true" />
+                        Weapons:
+                      </span>
+                      {WEAPON_SUB_TABS.map((sub) => {
+                        const isActive = activeWeaponSub === sub.id;
+                        const count = counts.weaponSubs[sub.id];
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() =>
+                              isUniques ? setUniqueWeaponSub(sub.id) : setBaseWeaponSub(sub.id)
+                            }
+                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                              isActive
+                                ? 'border-gold bg-gold/22 text-gold-bright'
+                                : count === 0
+                                  ? 'border-gold-dim/15 bg-obsidian/40 text-rune hover:border-gold-dim/40 hover:text-ash'
+                                  : 'border-gold-dim/28 bg-stone/75 text-ash hover:border-gold-dim/70 hover:text-parchment'
+                            }`}
+                          >
+                            <span>{sub.label}</span>
+                            <span
+                              className={`font-mono text-[10px] ${
+                                isActive ? 'text-gold-bright/90' : 'text-rune'
+                              }`}
+                            >
+                              {count.toLocaleString('en-US')}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Tier 2 — Contextual Sub-Tabs for Armor */}
+                  {activeSlot === 'armor' && (
+                    <div
+                      role="tablist"
+                      aria-label="Armor weight sub-types"
+                      className="stone-inset flex flex-wrap items-center gap-1.5 rounded border-l-2 border-l-gold/80 px-2.5 py-2"
+                    >
+                      <span className="mr-0.5 inline-flex items-center gap-1 font-mono text-[10px] tracking-wider text-gold uppercase">
+                        <Shield className="h-3 w-3" aria-hidden="true" />
+                        Armor:
+                      </span>
+                      {ARMOR_SUB_TABS.map((sub) => {
+                        const isActive = activeArmorSub === sub.id;
+                        const count = counts.armorSubs[sub.id];
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() =>
+                              isUniques ? setUniqueArmorSub(sub.id) : setBaseArmorSub(sub.id)
+                            }
+                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                              isActive
+                                ? 'border-gold bg-gold/22 text-gold-bright'
+                                : count === 0
+                                  ? 'border-gold-dim/15 bg-obsidian/40 text-rune hover:border-gold-dim/40 hover:text-ash'
+                                  : 'border-gold-dim/28 bg-stone/75 text-ash hover:border-gold-dim/70 hover:text-parchment'
+                            }`}
+                          >
+                            <span>{sub.label}</span>
+                            <span
+                              className={`font-mono text-[10px] ${
+                                isActive ? 'text-gold-bright/90' : 'text-rune'
+                              }`}
+                            >
+                              {count.toLocaleString('en-US')}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Gems Grade & Family Filters */}
             {activeTab === 'gems' && (
@@ -1097,70 +1660,7 @@ export function ItemSpawner({
               </div>
             )}
 
-            {/* Base Gear Category & Quality Pickers */}
-            {activeTab === 'base' && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      ['all', 'All Items'],
-                      ['weapons', 'Weapons'],
-                      ['armor', 'Armor / Helms'],
-                      ['accessories', 'Jewelry / Belts / Gloves / Boots'],
-                      ['misc', 'Consumables / Misc'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setBaseCategory(key)}
-                      className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                        baseCategory === key
-                          ? 'border-gold bg-gold/20 text-gold-bright'
-                          : 'border-gold-dim/30 bg-stone-recessed text-ash hover:border-gold-dim/70 hover:text-parchment'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-[11px] text-ash uppercase">Quality:</span>
-                  {(['normal', 'magic', 'rare', 'crafted'] as const).map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => setBaseQuality(q)}
-                      className={`rounded border px-2 py-1 text-[11px] font-semibold capitalize transition-colors cursor-pointer ${
-                        baseQuality === q
-                          ? 'border-gold bg-gold/20 text-gold-bright'
-                          : 'border-gold-dim/30 bg-stone-recessed text-ash hover:text-parchment'
-                      }`}
-                    >
-                      {q}
-                    </button>
-                  ))}
-
-                  {baseQuality === 'crafted' && (
-                    <select
-                      aria-label="Craft Tier"
-                      value={String(baseCraftTier)}
-                      onChange={(e) =>
-                        setBaseCraftTier(clampInt(Number(e.target.value), 0, MAX_CRAFT_TIER))
-                      }
-                      className="stone-input rounded px-2 py-1 font-mono text-[11px]"
-                    >
-                      {Array.from({ length: MAX_CRAFT_TIER + 1 }, (_, t) => (
-                        <option key={t} value={String(t)}>
-                          Tier {t}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-              </div>
-            )}
           </div>
 
           {/* ================================================================

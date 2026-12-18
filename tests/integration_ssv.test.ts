@@ -107,14 +107,29 @@ describe('End-to-end TH4 .ssv Save Engine integration', () => {
     expect(gemInfo.gemBonusArmor).toBe(grade10Gem.armorText);
     expect(gemInfo.shortCode).toBe('GEM');
 
-    // Set item
+    // Set item (bId = 0x07) & True Unique (bId = 0x05) — verify both with and without catalogs
     const setUnique = catalogs.uniques.find((u) => u.setId >= 0)!;
     const setItem = createUniqueOrSetPkItem(setUnique, catalogs.itemById.get(setUnique.baseIdx));
+    expect(setItem.bId).toBe(0x07);
     const setInfo = describeItem(setItem, catalogs);
     expect(setInfo.isSet).toBe(true);
     expect(setInfo.isUnique).toBe(false);
     expect(setInfo.rarity).toBe('set');
     expect(setInfo.setName).toBe(catalogs.setById.get(setUnique.setId)!.name);
+    expect(describeItem(setItem, null).isSet).toBe(true);
+
+    const trueUnique = catalogs.uniques.find((u) => u.setId === -1 && u.uidMatched)!;
+    const uniqueItem = createUniqueOrSetPkItem(
+      trueUnique,
+      catalogs.itemById.get(trueUnique.baseIdx),
+    );
+    expect(uniqueItem.bId).toBe(0x05);
+    expect(uniqueItem.wItemVer).toBe(7);
+    const uniqueInfo = describeItem(uniqueItem, catalogs);
+    expect(uniqueInfo.isUnique).toBe(true);
+    expect(uniqueInfo.isSet).toBe(false);
+    expect(uniqueInfo.rarity).toBe('unique');
+    expect(describeItem(uniqueItem, null).isUnique).toBe(true);
 
     // Crafted weapon
     const swordBase = catalogs.items.find((i) => i.iType === 1 && i.maxDur > 0 && i.maxDmg > 0)!;
