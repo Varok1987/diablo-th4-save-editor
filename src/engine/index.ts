@@ -26,6 +26,7 @@ export * from './sanitizer.ts';
 export * from './catalog.ts';
 export * from './itemDisplay.ts';
 export * from './savefile.ts';
+export * from './sprites.ts';
 
 export interface EngineStatus {
   readonly ready: boolean;

@@ -16,6 +16,7 @@ import {
   InventoryView,
   ItemInspector,
   ItemSpawner,
+  SpriteProvider,
   type DropZoneCatalogStats,
 } from '@/components';
 import {
@@ -512,7 +513,8 @@ export function App() {
     save?.sharedStash?.pages[activeStashPage]?.items.length ?? 0;
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <SpriteProvider>
+      <div className="flex min-h-screen flex-col">
       {save === null ? (
         <main className="flex flex-1 flex-col justify-center">
           <DropZone
@@ -678,7 +680,8 @@ export function App() {
           })}
         </div>
       )}
-    </div>
+      </div>
+    </SpriteProvider>
   );
 }
 

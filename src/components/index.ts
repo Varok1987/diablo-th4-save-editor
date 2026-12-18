@@ -26,3 +26,13 @@ export { InventoryView, type InventoryViewProps } from './InventoryView';
 export { SocketEditor, type SocketEditorProps } from './SocketEditor';
 export { ItemInspector, type ItemInspectorProps } from './ItemInspector';
 export { ItemSpawner, type ItemSpawnerProps } from './ItemSpawner';
+export {
+  ItemSprite,
+  PkItemSprite,
+  SpriteProvider,
+  useSpriteContext,
+  type ItemSpriteProps,
+  type PkItemSpriteProps,
+  type SpriteContextValue,
+  type SpriteProviderProps,
+} from './ItemSprite';

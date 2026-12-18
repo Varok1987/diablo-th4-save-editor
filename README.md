@@ -51,10 +51,16 @@ npm run preview    # Preview production bundle locally
 
 ---
 
-## Regenerating TH4 Game Catalogs
+## Regenerating TH4 Game Catalogs & Item Sprites
 
 The static JSON catalogs in `public/data/` (`items.json`, `uniques.json`, `gems.json`, `classes.json`) are extracted statically (read-only, Python 3 stdlib only) from `TH4.exe`:
 
 ```bash
 python scripts/export_catalogs.py --exe "E:\Diablo\TH4.exe"
+```
+
+All **4,470 authentic Diablo/TH4 item sprites** (`public/sprites/atlas_*.webp` + `manifest.json`) can be regenerated as lossless WebP sprite atlases from your local TH4 installation (`TH4data.mor` & `TH4.exe`, read-only):
+
+```bash
+python scripts/export_sprites.py "E:\Diablo"
 ```

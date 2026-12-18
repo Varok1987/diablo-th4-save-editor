@@ -20,6 +20,7 @@ import {
   Swords,
   X,
 } from 'lucide-react';
+import { ItemSprite } from '@/components/ItemSprite';
 import { RarityBadge } from '@/components/RarityBadge';
 import { StonePanel } from '@/components/StonePanel';
 import {
@@ -31,6 +32,8 @@ import {
   createGoldPkItem,
   createUniqueOrSetPkItem,
   getGemBonusText,
+  getGemSpriteCurs,
+  getUniqueSpriteCurs,
   isGemItemId,
   isSigilItemId,
   setItemSockets,
@@ -1091,11 +1094,19 @@ export function ItemSpawner({
             {/* Active Pre-Fill Gem Preview or Reload Hint */}
             {selectedPreFillGem && preSocketCount > 0 && (
               <div className="stone-inset mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded px-3 py-1.5 text-[11px]">
-                <span className="inline-flex items-center gap-1.5 font-medium text-parchment">
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: getGemColor(selectedPreFillGem.typeName) }}
-                    aria-hidden="true"
+                <span className="inline-flex items-center gap-2 font-medium text-parchment">
+                  <ItemSprite
+                    curs={getGemSpriteCurs(selectedPreFillGem, catalogs)}
+                    alt={selectedPreFillGem.name}
+                    crispShadow
+                    className="h-5 w-5 shrink-0"
+                    fallback={
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: getGemColor(selectedPreFillGem.typeName) }}
+                        aria-hidden="true"
+                      />
+                    }
                   />
                   Auto-socketing {preSocketCount}× {selectedPreFillGem.typeName}{' '}
                   {formatRomanGrade(selectedPreFillGem.grade)} on gear:
@@ -1703,8 +1714,20 @@ export function ItemSpawner({
                     return (
                       <div
                         key={u.uIdx}
-                        className="stone-card flex items-center justify-between gap-3 rounded px-3.5 py-2.5 transition-colors hover:border-rarity-unique/70"
+                        className="stone-card flex items-center justify-between gap-3 rounded px-3 py-2.5 transition-colors hover:border-rarity-unique/70"
                       >
+                        <div className="stone-inset flex h-12 w-11 shrink-0 items-center justify-center rounded border-rarity-unique/35">
+                          <ItemSprite
+                            curs={getUniqueSpriteCurs(u, catalogs)}
+                            alt={u.name}
+                            crispShadow
+                            className="h-full w-full p-0.5"
+                            fallback={
+                              <Crown className="h-4 w-4 text-rarity-unique/70" aria-hidden="true" />
+                            }
+                          />
+                        </div>
+
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="truncate font-display text-sm font-semibold text-rarity-unique">
@@ -1863,8 +1886,23 @@ export function ItemSpawner({
                               return (
                                 <div
                                   key={piece.uIdx}
-                                  className="flex items-center justify-between gap-2 px-2 py-1.5 hover:bg-stone-hover/40"
+                                  className="flex items-center justify-between gap-2.5 px-2 py-1.5 hover:bg-stone-hover/40"
                                 >
+                                  <div className="stone-inset flex h-12 w-10 shrink-0 items-center justify-center rounded border-rarity-set/35">
+                                    <ItemSprite
+                                      curs={getUniqueSpriteCurs(piece, catalogs)}
+                                      alt={piece.name}
+                                      crispShadow
+                                      className="h-full w-full p-0.5"
+                                      fallback={
+                                        <Sparkles
+                                          className="h-3.5 w-3.5 text-rarity-set/70"
+                                          aria-hidden="true"
+                                        />
+                                      }
+                                    />
+                                  </div>
+
                                   <div className="min-w-0 flex-1">
                                     <div className="truncate text-xs font-semibold text-rarity-set/95">
                                       {piece.name}
@@ -1923,17 +1961,32 @@ export function ItemSpawner({
                         key={gem.itemId}
                         className="stone-card flex items-center justify-between gap-3 rounded px-3.5 py-2.5"
                       >
-                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                          <span
-                            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-display text-xs font-bold text-white"
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <div
+                            className="stone-inset flex h-12 w-11 shrink-0 items-center justify-center rounded border"
                             style={{
-                              borderColor: color,
-                              background: `radial-gradient(circle at 35% 30%, ${color}, rgba(9,8,11,0.92) 85%)`,
-                              boxShadow: `0 0 10px ${color}55`,
+                              borderColor: `${color}66`,
+                              boxShadow: `var(--shadow-stone-inset), 0 0 10px ${color}28`,
                             }}
                           >
-                            {formatRomanGrade(gem.grade)}
-                          </span>
+                            <ItemSprite
+                              curs={getGemSpriteCurs(gem, catalogs)}
+                              alt={gem.name}
+                              crispShadow
+                              className="h-full w-full p-1"
+                              fallback={
+                                <span
+                                  className="flex h-7 w-7 items-center justify-center rounded-full border font-display text-xs font-bold text-white"
+                                  style={{
+                                    borderColor: color,
+                                    background: `radial-gradient(circle at 35% 30%, ${color}, rgba(9,8,11,0.92) 85%)`,
+                                  }}
+                                >
+                                  {formatRomanGrade(gem.grade)}
+                                </span>
+                              }
+                            />
+                          </div>
 
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -2005,30 +2058,46 @@ export function ItemSpawner({
                     className="stone-card flex flex-col justify-between gap-3 rounded-md border-rarity-sigil/40 p-3.5"
                   >
                     <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-sm font-semibold text-rarity-sigil">
-                          {sigil.name} #{idx + 1}
-                        </span>
-                        <RarityBadge
-                          rarity={
-                            sigilQuality === 'rare'
-                              ? 'rare'
-                              : sigilQuality === 'magic'
-                                ? 'magic'
-                                : 'normal'
-                          }
-                          label={sigilQuality.toUpperCase()}
-                        />
-                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <div className="stone-inset flex h-12 w-11 shrink-0 items-center justify-center rounded border-rarity-sigil/45">
+                          <ItemSprite
+                            curs={sigil.iCurs}
+                            alt={sigil.name}
+                            crispShadow
+                            className="h-full w-full p-1"
+                            fallback={
+                              <Flame className="h-5 w-5 text-rarity-sigil/80" aria-hidden="true" />
+                            }
+                          />
+                        </div>
 
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-ash">
-                        <span>ItemData #{sigil.id}</span>
-                        <span className="text-rune">•</span>
-                        <span>0x{sigil.id.toString(16).toUpperCase()}</span>
-                        <span className="text-rune">•</span>
-                        <span>
-                          {sigil.w}×{sigil.h}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display text-sm font-semibold text-rarity-sigil">
+                              {sigil.name} #{idx + 1}
+                            </span>
+                            <RarityBadge
+                              rarity={
+                                sigilQuality === 'rare'
+                                  ? 'rare'
+                                  : sigilQuality === 'magic'
+                                    ? 'magic'
+                                    : 'normal'
+                              }
+                              label={sigilQuality.toUpperCase()}
+                            />
+                          </div>
+
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-ash">
+                            <span>ItemData #{sigil.id}</span>
+                            <span className="text-rune">•</span>
+                            <span>0x{sigil.id.toString(16).toUpperCase()}</span>
+                            <span className="text-rune">•</span>
+                            <span>
+                              {sigil.w}×{sigil.h}
+                            </span>
+                          </div>
+                        </div>
                       </div>
 
                       <p className="mt-2 text-[11px] leading-relaxed text-ash">
@@ -2114,8 +2183,24 @@ export function ItemSpawner({
                     return (
                       <div
                         key={it.id}
-                        className="stone-card flex items-center justify-between gap-3 rounded px-3.5 py-2.5 transition-colors hover:border-gold/65"
+                        className="stone-card flex items-center justify-between gap-3 rounded px-3 py-2.5 transition-colors hover:border-gold/65"
                       >
+                        <div className="stone-inset flex h-12 w-11 shrink-0 items-center justify-center rounded border-gold-dim/35">
+                          <ItemSprite
+                            curs={it.iCurs}
+                            alt={it.name || `Item #${it.id}`}
+                            crispShadow
+                            className="h-full w-full p-0.5"
+                            fallback={
+                              isGold ? (
+                                <Coins className="h-4 w-4 text-gold" aria-hidden="true" />
+                              ) : (
+                                <Swords className="h-4 w-4 text-ash/60" aria-hidden="true" />
+                              )
+                            }
+                          />
+                        </div>
+
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span

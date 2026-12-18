@@ -10,10 +10,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { ItemSprite } from '@/components/ItemSprite';
 import {
   MAX_SOCKETS,
   clonePkItem,
   getGemBonusText,
+  getGemSpriteCurs,
   setItemSockets,
 } from '@/engine';
 import type { GameCatalogs, GemEntry } from '@/types/catalog';
@@ -463,14 +465,32 @@ export function SocketEditor({ item, catalogs, onChange }: SocketEditorProps) {
                 }
               >
                 {isFilled ? (
-                  <div className="flex flex-col items-center leading-none">
-                    <span className="font-display text-xs font-bold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                      {gem ? formatRomanGrade(gem.grade) : '?'}
-                    </span>
-                    <span className="mt-0.5 font-mono text-[8px] font-semibold tracking-wider text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                      {visual?.short ?? 'GEM'}
-                    </span>
-                  </div>
+                  <>
+                    <ItemSprite
+                      curs={gem ? getGemSpriteCurs(gem, catalogs) : null}
+                      alt={gem?.name ?? `Gem #${gemId}`}
+                      crispShadow
+                      className="h-9 w-9"
+                      fallback={
+                        <div className="flex flex-col items-center leading-none">
+                          <span className="font-display text-xs font-bold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                            {gem ? formatRomanGrade(gem.grade) : '?'}
+                          </span>
+                          <span className="mt-0.5 font-mono text-[8px] font-semibold tracking-wider text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                            {visual?.short ?? 'GEM'}
+                          </span>
+                        </div>
+                      }
+                    />
+                    {gem && (
+                      <span
+                        className="pointer-events-none absolute -right-1 -bottom-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full border border-gold-dim/75 bg-obsidian/95 px-1 font-display text-[9px] font-bold leading-none text-gold-bright shadow"
+                        aria-hidden="true"
+                      >
+                        {formatRomanGrade(gem.grade)}
+                      </span>
+                    )}
+                  </>
                 ) : (
                   <span className="font-mono text-[10px] text-rune">
                     {isOpen ? 'OPEN' : 'LOCK'}
@@ -691,14 +711,27 @@ export function SocketEditor({ item, catalogs, onChange }: SocketEditorProps) {
                       >
                         <div className="flex min-w-0 flex-1 items-start gap-2.5">
                           <span
-                            className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-display text-[11px] font-bold text-white"
+                            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border"
                             style={{
                               borderColor: vis.border,
-                              background: `radial-gradient(circle at 35% 30%, ${vis.hex}, ${vis.bg} 65%, #09080b 100%)`,
+                              background: `radial-gradient(circle at 35% 30%, ${vis.bg}, #09080b 82%)`,
                               boxShadow: `0 0 8px ${vis.glow}`,
                             }}
                           >
-                            {formatRomanGrade(gem.grade)}
+                            <ItemSprite
+                              curs={getGemSpriteCurs(gem, catalogs)}
+                              alt={gem.name}
+                              crispShadow
+                              className="h-6 w-6 shrink-0"
+                              fallback={
+                                <span
+                                  className="font-display text-[11px] font-bold text-white"
+                                  style={{ textShadow: '0 1px 2px rgba(0,0,0,0.95)' }}
+                                >
+                                  {formatRomanGrade(gem.grade)}
+                                </span>
+                              }
+                            />
                           </span>
 
                           <div className="min-w-0 flex-1">

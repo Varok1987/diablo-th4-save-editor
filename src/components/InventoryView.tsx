@@ -27,6 +27,7 @@ import {
   formatCompactGold,
 } from '@/components/DiabloTooltip';
 import { ItemGrid, type GridContainerType } from '@/components/ItemGrid';
+import { PkItemSprite } from '@/components/ItemSprite';
 import { Paperdoll } from '@/components/Paperdoll';
 import { GRID_SPECS } from '@/engine/grid';
 import { SPDLIST_COUNT } from '@/engine/hero';
@@ -422,6 +423,28 @@ export function InventoryView({
                     setBeltHover({ item, rect: e.currentTarget.getBoundingClientRect() });
                   };
 
+                  const beltTextFallback = (
+                    <div className="flex h-full w-full flex-col items-center justify-between px-1 py-1">
+                      <div className="flex w-full items-center justify-end leading-none">
+                        <span
+                          className="font-mono text-[8px] font-bold uppercase"
+                          style={{ color: accentHex }}
+                        >
+                          {info.shortCode}
+                        </span>
+                      </div>
+                      {!info.isGold && (
+                        <span
+                          className="my-auto w-full truncate font-display text-[9px] font-semibold leading-tight"
+                          style={{ color: accentHex }}
+                        >
+                          {info.name}
+                        </span>
+                      )}
+                      <div className="min-h-[6px]" />
+                    </div>
+                  );
+
                   return (
                     <button
                       key={slotIdx}
@@ -436,40 +459,44 @@ export function InventoryView({
                           : `Belt Slot ${slotIdx + 1}: Empty`
                       }
                       aria-pressed={selected}
-                      className="inv-slot flex h-14 cursor-pointer flex-col items-center justify-between overflow-hidden rounded-[3px] px-1 py-1 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright"
+                      className="inv-slot relative flex h-14 cursor-pointer items-center justify-center overflow-hidden rounded-[3px] p-0.5 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright"
                     >
-                      <div className="flex w-full items-center justify-between leading-none">
-                        <span className="font-mono text-[9px] text-rune">{slotIdx + 1}</span>
-                        {occupied && (
-                          <span
-                            className="font-mono text-[8px] font-bold uppercase"
-                            style={{ color: accentHex }}
-                          >
-                            {info.shortCode}
-                          </span>
-                        )}
-                      </div>
+                      {/* Hotkey Number Badge (1..8) */}
+                      <span className="pointer-events-none absolute top-0.5 left-1 z-10 font-mono text-[8px] font-semibold leading-none text-rune/90">
+                        {slotIdx + 1}
+                      </span>
 
                       {occupied ? (
-                        <span
-                          className={`my-auto w-full truncate font-semibold leading-tight ${
-                            info.isGold
-                              ? 'font-mono text-[10px] text-rarity-rare'
-                              : 'font-display text-[9px]'
-                          }`}
-                          style={info.isGold ? undefined : { color: accentHex }}
-                        >
-                          {info.isGold ? formatCompactGold(item.ivalue) : info.name}
-                        </span>
-                      ) : (
-                        <span className="my-auto font-mono text-[9px] text-rune/45">—</span>
-                      )}
+                        <>
+                          <PkItemSprite
+                            item={item}
+                            catalogs={catalogs}
+                            crispShadow
+                            className="h-full w-full p-0.5"
+                            fallback={beltTextFallback}
+                          />
 
-                      <div className="flex min-h-[8px] items-center justify-center">
-                        {occupied && info.totalSockets > 0 && (
-                          <SocketPips item={item} totalSockets={info.totalSockets} compact />
-                        )}
-                      </div>
+                          {info.isGold && (
+                            <span className="pointer-events-none absolute right-0.5 bottom-0.5 z-10 rounded-xs border border-gold/45 bg-obsidian/88 px-1 py-0.5 font-mono text-[8px] font-bold leading-none text-rarity-rare shadow">
+                              {formatCompactGold(item.ivalue)}
+                            </span>
+                          )}
+
+                          {info.totalSockets > 0 && (
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0.5 z-10 flex items-center justify-center">
+                              <span className="rounded-full bg-obsidian/75 px-1 py-0.5 shadow">
+                                <SocketPips
+                                  item={item}
+                                  totalSockets={info.totalSockets}
+                                  compact
+                                />
+                              </span>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <span className="font-mono text-[9px] text-rune/45">—</span>
+                      )}
                     </button>
                   );
                 })}

@@ -17,6 +17,7 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react';
+import { PkItemSprite } from '@/components/ItemSprite';
 import { RarityBadge } from '@/components/RarityBadge';
 import { SocketEditor } from '@/components/SocketEditor';
 import { StonePanel } from '@/components/StonePanel';
@@ -395,10 +396,32 @@ export function ItemInspector({
             boxShadow: `var(--shadow-tooltip), inset 0 0 24px ${rarityMeta.hex}14`,
           }}
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            {/* Carved Dark-Stone Item Portrait Frame */}
+            <div
+              className={`stone-inset flex h-20 w-16 shrink-0 items-center justify-center rounded border ${rarityMeta.borderClass}`}
+              style={{
+                background: `radial-gradient(circle at 50% 42%, ${rarityMeta.hex}22 0%, #09080b 78%)`,
+                boxShadow: `var(--shadow-stone-inset), 0 0 12px ${rarityMeta.hex}24`,
+              }}
+            >
+              <PkItemSprite
+                item={item}
+                catalogs={catalogs}
+                alt={info.name}
+                crispShadow
+                className="h-full w-full p-1"
+                fallback={
+                  <span className={`font-display text-xs font-bold ${rarityMeta.textClass}`}>
+                    {info.shortCode}
+                  </span>
+                }
+              />
+            </div>
+
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className={`diablo-tooltip-title text-base ${rarityMeta.textClass}`}>
+                <h3 className={`diablo-tooltip-title text-base leading-snug ${rarityMeta.textClass}`}>
                   {info.name}
                 </h3>
                 {!identified && (
@@ -424,21 +447,21 @@ export function ItemInspector({
                   <span>Set: {info.setName}</span>
                 </div>
               )}
-            </div>
 
-            <div className="flex shrink-0 flex-col items-end gap-1 font-mono text-[11px]">
-              <span className="rounded border border-gold-dim/40 bg-obsidian/80 px-2 py-0.5 text-gold-bright">
-                {info.categoryLabel} ({info.shortCode})
-              </span>
-              <span className="text-ash">
-                iLvl <strong className="text-parchment">{info.ilvl}</strong>
-                {' · '}ID <strong className="text-parchment">#{item.wIndx}</strong>
-                {(item.iCreateInfo & CREATE_INFO_FLAGS.UNIQUE_OR_SET) !== 0 && (
-                  <>
-                    {' · '}uIdx <strong className="text-rarity-unique">#{item.iUniqueId}</strong>
-                  </>
-                )}
-              </span>
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px]">
+                <span className="rounded border border-gold-dim/40 bg-obsidian/80 px-2 py-0.5 text-gold-bright">
+                  {info.categoryLabel} ({info.shortCode})
+                </span>
+                <span className="text-ash">
+                  iLvl <strong className="text-parchment">{info.ilvl}</strong>
+                  {' · '}ID <strong className="text-parchment">#{item.wIndx}</strong>
+                  {(item.iCreateInfo & CREATE_INFO_FLAGS.UNIQUE_OR_SET) !== 0 && (
+                    <>
+                      {' · '}uIdx <strong className="text-rarity-unique">#{item.iUniqueId}</strong>
+                    </>
+                  )}
+                </span>
+              </div>
             </div>
           </div>
 

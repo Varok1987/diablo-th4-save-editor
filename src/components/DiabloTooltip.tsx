@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
+import { ItemSprite, PkItemSprite, useSpriteContext } from '@/components/ItemSprite';
 import { getGemBonusText } from '@/engine/catalog';
 import { describeItem } from '@/engine/itemDisplay';
 import { CREATE_INFO_FLAGS, MAX_GOLD_STACK_SANITIZER } from '@/engine/pkitem';
+import { getGemSpriteCurs, getItemSpriteCurs, resolveSprite } from '@/engine/sprites';
 import { ITEM_RARITY_META, type GameCatalogs, type PkItem } from '@/types';
 
 export interface DiabloTooltipProps {
@@ -77,6 +79,7 @@ export function SocketPips({
  * Authentic Diablo-style dark-stone & hammered-gold item hover tooltip panel.
  */
 export function DiabloTooltip({ item, catalogs, className = '' }: DiabloTooltipProps) {
+  const { manifest, baseUrl } = useSpriteContext();
   const info = describeItem(item, catalogs);
 
   if (info.isEmpty) {
@@ -90,6 +93,7 @@ export function DiabloTooltip({ item, catalogs, className = '' }: DiabloTooltipP
 
   const rarityMeta = ITEM_RARITY_META[info.rarity];
   const baseItem = catalogs?.itemById.get(item.wIndx) ?? null;
+  const hasSprite = resolveSprite(manifest, getItemSpriteCurs(item, catalogs), baseUrl) !== null;
 
   const isUnidentified = !info.identified && !info.isGold && !info.isGem;
   const isEnhanced =
@@ -138,6 +142,27 @@ export function DiabloTooltip({ item, catalogs, className = '' }: DiabloTooltipP
         }}
         aria-hidden="true"
       />
+
+      {/* Centered Dark-Stone Item Sprite Preview */}
+      {hasSprite && (
+        <div
+          className="stone-inset mx-auto mb-2.5 flex items-center justify-center rounded px-2 py-1.5"
+          style={{
+            width: info.w >= 2 ? '4.5rem' : '3.5rem',
+            height: info.h >= 3 ? '5rem' : '3.5rem',
+            borderColor: `${titleColor}55`,
+            background: `radial-gradient(circle at 50% 45%, ${titleColor}1a 0%, rgba(9, 8, 11, 0.96) 76%)`,
+          }}
+        >
+          <PkItemSprite
+            item={item}
+            catalogs={catalogs}
+            alt={info.name}
+            crispShadow
+            className="h-full max-h-20 w-full"
+          />
+        </div>
+      )}
 
       {/* Item Title */}
       <div
@@ -333,14 +358,27 @@ export function DiabloTooltip({ item, catalogs, className = '' }: DiabloTooltipP
                 }
 
                 const bonusLine = getGemBonusText(gem, baseItem);
+                const gemCurs = getGemSpriteCurs(gem, catalogs);
                 return (
                   <div
                     key={idx}
-                    className="rounded border border-rarity-gem/25 bg-obsidian/65 px-2 py-1"
+                    className="flex items-center gap-2 rounded border border-rarity-gem/25 bg-obsidian/65 px-2 py-1 text-left"
                   >
-                    <div className="text-[11px] font-semibold text-rarity-gem">{gem.name}</div>
-                    <div className="diablo-tooltip-stat text-[11px] text-rarity-magic">
-                      {bonusLine}
+                    {resolveSprite(manifest, gemCurs, baseUrl) && (
+                      <ItemSprite
+                        curs={gemCurs}
+                        alt={gem.name}
+                        crispShadow
+                        className="h-[18px] w-[18px] shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11px] font-semibold text-rarity-gem">
+                        {gem.name}
+                      </div>
+                      <div className="diablo-tooltip-stat text-[11px] text-rarity-magic">
+                        {bonusLine}
+                      </div>
                     </div>
                   </div>
                 );

@@ -5,6 +5,7 @@ import {
   SocketPips,
   formatCompactGold,
 } from '@/components/DiabloTooltip';
+import { PkItemSprite } from '@/components/ItemSprite';
 import { getItemGridSize } from '@/engine/catalog';
 import {
   canPlaceInGrid,
@@ -370,6 +371,47 @@ export function ItemGrid({
                 borderStyle: isMovingThisItem ? 'dashed' : 'solid',
               };
 
+              const textFallback = (
+                <div
+                  className={`flex h-full w-full flex-col items-center justify-between overflow-hidden ${
+                    isTiny ? 'px-0.5 py-0.5' : 'px-1 py-1'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-0.5 leading-none">
+                    <span
+                      className={`truncate font-mono font-bold tracking-tight uppercase ${
+                        isTiny ? 'text-[8px]' : 'text-[9px]'
+                      }`}
+                      style={{ color: accentHex }}
+                    >
+                      {info.shortCode}
+                    </span>
+                  </div>
+
+                  {!info.isGold && (
+                    <div className="my-auto flex w-full flex-col items-center justify-center overflow-hidden">
+                      <span
+                        className={`w-full font-display font-semibold leading-[1.12] ${
+                          isTiny
+                            ? 'truncate text-[8px]'
+                            : isTall
+                              ? 'line-clamp-3 text-[10px]'
+                              : 'line-clamp-2 text-[9px]'
+                        }`}
+                        style={{ color: accentHex }}
+                      >
+                        {info.name}
+                      </span>
+                      {isTall && footprint.w >= 2 && info.baseName !== info.name && (
+                        <span className="mt-0.5 w-full truncate font-sans text-[8px] text-ash/80">
+                          {info.baseName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+
               return (
                 <div
                   key={`${listIndex}-${footprint.col}-${footprint.row}`}
@@ -385,73 +427,50 @@ export function ItemGrid({
                     style={tileStyle}
                     aria-label={`${info.name} (${rarityMeta.label}, ${footprint.w}x${footprint.h} at col ${footprint.col} row ${footprint.row})`}
                     aria-pressed={selected}
-                    className={`flex h-full w-full flex-col items-center justify-between overflow-hidden rounded-[2px] border text-center transition-[filter,transform] duration-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright ${
+                    className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-[2px] border text-center transition-[filter,transform] duration-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright ${
+                      rarityMeta.bgClass
+                    } ${rarityMeta.borderClass} ${
                       isMoveActive
                         ? 'pointer-events-none'
                         : 'pointer-events-auto cursor-pointer hover:brightness-115'
-                    } ${isTiny ? 'px-0.5 py-0.5' : 'px-1 py-1'}`}
+                    }`}
                   >
-                    {/* Top Row: Short Code + Unidentified Flag */}
-                    <div className="flex w-full items-center justify-between gap-0.5 leading-none">
+                    {/* Authentic Diablo Pixel Artwork (falls back cleanly to shortCode/name) */}
+                    <PkItemSprite
+                      item={item}
+                      catalogs={catalogs}
+                      crispShadow
+                      className="h-full w-full p-0.5"
+                      fallback={textFallback}
+                    />
+
+                    {/* Subtle Unidentified Corner Badge */}
+                    {isUnidentified && (
                       <span
-                        className={`truncate font-mono font-bold tracking-tight uppercase ${
-                          isTiny ? 'text-[8px]' : 'text-[9px]'
-                        }`}
-                        style={{ color: accentHex }}
+                        className="pointer-events-none absolute top-0.5 right-0.5 z-10 rounded-xs bg-crimson/90 px-0.5 font-mono text-[7px] font-bold leading-tight text-white shadow"
+                        title="Unidentified"
                       >
-                        {info.shortCode}
+                        ?
                       </span>
-                      {isUnidentified && (
-                        <span
-                          className="shrink-0 rounded-xs bg-crimson/90 px-0.5 font-mono text-[7px] font-bold text-white"
-                          title="Unidentified"
-                        >
-                          ?
-                        </span>
-                      )}
-                    </div>
+                    )}
 
-                    {/* Center Label: Compact Gold or Truncated Item Name */}
-                    <div className="my-auto flex w-full flex-col items-center justify-center overflow-hidden">
-                      {info.isGold ? (
-                        <span
-                          className={`w-full truncate font-mono font-bold text-rarity-rare ${
-                            isTiny ? 'text-[9px]' : 'text-[11px]'
-                          }`}
-                        >
-                          {formatCompactGold(item.ivalue)}
-                        </span>
-                      ) : (
-                        <>
-                          <span
-                            className={`w-full font-display font-semibold leading-[1.12] ${
-                              isTiny
-                                ? 'truncate text-[8px]'
-                                : isTall
-                                  ? 'line-clamp-3 text-[10px]'
-                                  : 'line-clamp-2 text-[9px]'
-                            }`}
-                            style={{ color: accentHex }}
-                          >
-                            {info.name}
-                          </span>
-                          {isTall && footprint.w >= 2 && info.baseName !== info.name && (
-                            <span className="mt-0.5 w-full truncate font-sans text-[8px] text-ash/80">
-                              {info.baseName}
-                            </span>
-                          )}
-                        </>
-                      )}
-                    </div>
+                    {/* Compact Gold Stack Amount Pill (bottom-right, Gold piles only) */}
+                    {info.isGold && (
+                      <span className="pointer-events-none absolute right-0.5 bottom-0.5 z-10 rounded-xs border border-gold/45 bg-obsidian/88 px-1 py-0.5 font-mono text-[8px] font-bold leading-none text-rarity-rare shadow">
+                        {formatCompactGold(item.ivalue)}
+                      </span>
+                    )}
 
-                    {/* Bottom Row: Socket Pips (0–6) */}
+                    {/* Compact Socket Pips Overlay (bottom edge, socketed items only) */}
                     {info.totalSockets > 0 && (
-                      <div className="flex w-full items-center justify-center pt-0.5">
-                        <SocketPips
-                          item={item}
-                          totalSockets={info.totalSockets}
-                          compact={isTiny || footprint.w === 1}
-                        />
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0.5 z-10 flex items-center justify-center">
+                        <span className="rounded-full bg-obsidian/75 px-1 py-0.5 shadow">
+                          <SocketPips
+                            item={item}
+                            totalSockets={info.totalSockets}
+                            compact={isTiny || footprint.w === 1}
+                          />
+                        </span>
                       </div>
                     )}
                   </button>

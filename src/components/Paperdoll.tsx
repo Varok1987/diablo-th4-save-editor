@@ -23,6 +23,7 @@ import {
   SocketPips,
   formatCompactGold,
 } from '@/components/DiabloTooltip';
+import { PkItemSprite } from '@/components/ItemSprite';
 import { INVBODY_SLOTS, type InvBodySlotMeta } from '@/engine/hero';
 import { describeItem } from '@/engine/itemDisplay';
 import { createEmptyPkItem } from '@/engine/pkitem';
@@ -215,6 +216,47 @@ export function Paperdoll({
           : {}),
     };
 
+    const textFallback = (
+      <div className="flex h-full w-full flex-col items-center justify-between">
+        <div className="flex w-full items-center justify-between gap-0.5 leading-none">
+          <span
+            className={`truncate font-mono font-bold tracking-wider uppercase ${
+              opts.compact ? 'text-[8px]' : 'text-[9px]'
+            }`}
+            style={{ color: accentHex }}
+          >
+            {info.shortCode}
+          </span>
+        </div>
+
+        <div className="my-auto flex w-full flex-col items-center justify-center px-0.5">
+          <span
+            className={`w-full font-display font-semibold leading-tight ${
+              opts.compact
+                ? 'truncate text-[9px]'
+                : opts.tall
+                  ? 'line-clamp-3 text-[11px]'
+                  : 'line-clamp-2 text-[10px]'
+            }`}
+            style={{ color: accentHex }}
+          >
+            {info.isGold ? formatCompactGold(opts.item.ivalue) : info.name}
+          </span>
+          {opts.tall && !info.isGold && (
+            <span className="mt-1 hidden w-full truncate font-sans text-[9px] text-ash/85 sm:block">
+              {info.baseName !== info.name ? info.baseName : info.categoryLabel}
+            </span>
+          )}
+        </div>
+
+        {!opts.compact && info.totalSockets === 0 && (
+          <span className="truncate font-mono text-[8px] tracking-wide text-ash/60 uppercase">
+            {opts.shortLabel}
+          </span>
+        )}
+      </div>
+    );
+
     return (
       <button
         type="button"
@@ -229,67 +271,67 @@ export function Paperdoll({
             : `${opts.slotMetaName}: Empty`
         }
         aria-pressed={opts.isSelected}
-        className={`inv-slot group relative flex flex-col items-center justify-between overflow-hidden rounded-[3px] text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright ${
-          opts.compact ? 'px-1 py-1' : 'px-1.5 py-1.5'
+        className={`inv-slot group relative flex flex-col items-center justify-center overflow-hidden rounded-[3px] text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright ${
+          occupied
+            ? opts.compact
+              ? 'p-0.5'
+              : 'p-1'
+            : opts.compact
+              ? 'justify-between px-1 py-1'
+              : 'justify-between px-1.5 py-1.5'
         } ${opts.disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer'}`}
       >
-        {/* Top Row: Short Slot Label or Item Short Code */}
-        <div className="flex w-full items-center justify-between gap-0.5 leading-none">
-          <span
-            className={`truncate font-mono uppercase ${
-              opts.compact ? 'text-[8px]' : 'text-[9px]'
-            } ${occupied ? 'font-bold tracking-wider' : 'text-rune/80'}`}
-            style={occupied ? { color: accentHex } : undefined}
-          >
-            {occupied ? info.shortCode : opts.shortLabel}
-          </span>
-          {isUnidentified && (
-            <span
-              className="shrink-0 rounded-xs bg-crimson/85 px-1 font-mono text-[8px] font-bold text-white"
-              title="Unidentified"
-            >
-              ?
-            </span>
-          )}
-        </div>
-
-        {/* Center Body: Truncated Item Name or Empty Silhouette */}
         {occupied ? (
-          <div className="my-auto flex w-full flex-col items-center justify-center px-0.5">
-            <span
-              className={`w-full font-display font-semibold leading-tight ${
-                opts.compact
-                  ? 'truncate text-[9px]'
-                  : opts.tall
-                    ? 'line-clamp-3 text-[11px]'
-                    : 'line-clamp-2 text-[10px]'
-              }`}
-              style={{ color: accentHex }}
-            >
-              {info.isGold ? formatCompactGold(opts.item.ivalue) : info.name}
-            </span>
-            {opts.tall && !info.isGold && (
-              <span className="mt-1 hidden w-full truncate font-sans text-[9px] text-ash/85 sm:block">
-                {info.baseName !== info.name ? info.baseName : info.categoryLabel}
+          <>
+            {/* Authentic Diablo Item Sprite (falls back cleanly to text if atlas unavailable) */}
+            <PkItemSprite
+              item={opts.item}
+              catalogs={catalogs}
+              crispShadow
+              className="h-full max-h-[92%] w-full max-w-[92%] object-contain"
+              fallback={textFallback}
+            />
+
+            {/* Subtle Unidentified Corner Tag */}
+            {isUnidentified && (
+              <span
+                className="pointer-events-none absolute top-0.5 right-0.5 z-10 rounded-xs bg-crimson/90 px-1 font-mono text-[8px] font-bold leading-tight text-white shadow"
+                title="Unidentified"
+              >
+                ?
               </span>
             )}
-          </div>
-        ) : (
-          <div className="my-auto flex flex-col items-center justify-center gap-0.5 opacity-75 transition-opacity group-hover:opacity-100">
-            {opts.emptyIcon}
-          </div>
-        )}
 
-        {/* Bottom Footer: Socket Pips (when occupied & socketed) or Slot Code Tag */}
-        <div className="flex min-h-[10px] w-full items-center justify-center">
-          {occupied && info.totalSockets > 0 ? (
-            <SocketPips item={opts.item} totalSockets={info.totalSockets} compact={opts.compact} />
-          ) : occupied && !opts.compact ? (
-            <span className="truncate font-mono text-[8px] tracking-wide text-ash/60 uppercase">
-              {opts.shortLabel}
-            </span>
-          ) : null}
-        </div>
+            {/* Overlaid Bottom Socket Pips */}
+            {info.totalSockets > 0 && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0.5 z-10 flex items-center justify-center">
+                <span className="rounded-full bg-obsidian/75 px-1 py-0.5 shadow">
+                  <SocketPips
+                    item={opts.item}
+                    totalSockets={info.totalSockets}
+                    compact={opts.compact}
+                  />
+                </span>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="flex w-full items-center justify-between gap-0.5 leading-none">
+              <span
+                className={`truncate font-mono text-rune/80 uppercase ${
+                  opts.compact ? 'text-[8px]' : 'text-[9px]'
+                }`}
+              >
+                {opts.shortLabel}
+              </span>
+            </div>
+            <div className="my-auto flex flex-col items-center justify-center gap-0.5 opacity-75 transition-opacity group-hover:opacity-100">
+              {opts.emptyIcon}
+            </div>
+            <div className="min-h-[8px]" />
+          </>
+        )}
       </button>
     );
   };
