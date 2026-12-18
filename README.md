@@ -1,8 +1,24 @@
 # Diablo: The Hell 4 — Web Save Editor
 
-A 100% client-side, browser-native save archive inspector, character editor, stash manager, socket editor, and item forge for **Diablo: The Hell 4 (v0.869)**.
+🌐 **Live Online Editor:** https://varok1987.github.io/diablo-th4-save-editor/  
+⚔️ **Companion Cheat Table (FearLess Revolution):** https://fearlessrevolution.com/viewtopic.php?f=4&t=37149&start=75
+
+A 100% client-side, browser-native save archive inspector, character editor, stash manager, socket editor, and item forge for **Diablo: The Hell 4 (v0.869)** — featuring all **4,470** authentic in-game item & gem sprites.
 
 All Storm MPQ v1 parsing, PKWARE DCL binary decompression/compression, Diablo 1 SHA-0 codec encryption, grid validation, and `CheckStatsSanitizer` checks run locally in your browser — save files never leave your machine.
+
+---
+
+## Screenshots
+
+### Equipment Paperdoll, Bags, Item Inspector & 6-Socket Gem Editor
+![Equipment Paperdoll, Backpack, Belt, Item Inspector and 6-Socket Gem Editor](docs/screenshots/gear-sockets.png)
+
+### 2-Tier Sanctuary Item Forge & Spawner
+![Sanctuary Item Forge with 2-Tier Weapon Sub-Tabs and Pre-Socket Configurator](docs/screenshots/item-forge.png)
+
+### Hero Sheet & Live CheckStatsSanitizer Guard
+![Hero and Stats Panel with CheckStatsSanitizer Guard and Gold Vault](docs/screenshots/hero-stats.png)
 
 ---
 
