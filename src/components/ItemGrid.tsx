@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react';
-import { AlertTriangle, Move } from 'lucide-react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type MouseEvent,
+} from 'react';
+import { AlertTriangle, ArrowUpDown, Move } from 'lucide-react';
 import {
   FloatingItemTooltip,
   SocketPips,
@@ -16,6 +24,7 @@ import { describeItem } from '@/engine/itemDisplay';
 import { isEmptyPkItem } from '@/engine/pkitem';
 import {
   ITEM_RARITY_META,
+  type ContainerKind,
   type GameCatalogs,
   type ItemDisplayInfo,
   type PkItem,
@@ -23,6 +32,48 @@ import {
 } from '@/types';
 
 export type GridContainerType = 'invList' | 'sigilList' | 'personalStash' | 'sharedStash';
+
+export const TH4_ITEM_DRAG_MIME = 'application/x-th4-item';
+
+const VALID_CONTAINERS: ReadonlySet<string> = new Set<ContainerKind>([
+  'invBody',
+  'invList',
+  'spdList',
+  'sigilList',
+  'personalStash',
+  'sharedStash',
+  'weaponSwap',
+]);
+
+/** Safely parse a serialized `SelectedItemRef` from an HTML5 drag `DataTransfer`. */
+export function parseDraggedItemRef(dataTransfer: DataTransfer | null): SelectedItemRef | null {
+  if (!dataTransfer) return null;
+  const raw = dataTransfer.getData(TH4_ITEM_DRAG_MIME);
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const obj = parsed as Record<string, unknown>;
+    if (
+      typeof obj.container !== 'string' ||
+      !VALID_CONTAINERS.has(obj.container) ||
+      typeof obj.index !== 'number' ||
+      !Number.isInteger(obj.index) ||
+      obj.index < 0
+    ) {
+      return null;
+    }
+    const stashPage =
+      typeof obj.stashPage === 'number' && Number.isInteger(obj.stashPage)
+        ? obj.stashPage
+        : undefined;
+    return stashPage !== undefined
+      ? { container: obj.container as ContainerKind, index: obj.index, stashPage }
+      : { container: obj.container as ContainerKind, index: obj.index };
+  } catch {
+    return null;
+  }
+}
 
 export interface ItemGridProps {
   title: string;
@@ -38,6 +89,12 @@ export interface ItemGridProps {
   moveMode: boolean;
   onSelect: (ref: SelectedItemRef) => void;
   onMoveItem: (index: number, destCol: number, destRow: number) => void;
+  onAutoSort?: () => void;
+  draggingRef?: SelectedItemRef | null;
+  draggingSize?: { w: number; h: number } | null;
+  onDragStartItem?: (ref: SelectedItemRef) => void;
+  onDragEndItem?: () => void;
+  onDropItem?: (fromRef: SelectedItemRef, destCol: number, destRow: number) => void;
 }
 
 interface PlacedItemEntry {
@@ -73,9 +130,17 @@ export function ItemGrid({
   moveMode,
   onSelect,
   onMoveItem,
+  onAutoSort,
+  draggingRef = null,
+  draggingSize = null,
+  onDragStartItem,
+  onDragEndItem,
+  onDropItem,
 }: ItemGridProps) {
+  const boardRef = useRef<HTMLDivElement>(null);
   const [hoverTooltip, setHoverTooltip] = useState<HoverTooltipState | null>(null);
   const [hoverCell, setHoverCell] = useState<{ col: number; row: number } | null>(null);
+  const [dragHoverCell, setDragHoverCell] = useState<{ col: number; row: number } | null>(null);
 
   const count =
     activeCount !== undefined
@@ -138,7 +203,7 @@ export function ItemGrid({
 
   const isMoveActive = movingContext !== null;
 
-  // Clear hover tooltip when move mode activates or on scroll
+  // Clear hover tooltip when move mode or drag activates, or on scroll
   useEffect(() => {
     if (isMoveActive) {
       setHoverTooltip(null);
@@ -148,6 +213,14 @@ export function ItemGrid({
   }, [isMoveActive]);
 
   useEffect(() => {
+    if (draggingRef) {
+      setHoverTooltip(null);
+    } else {
+      setDragHoverCell(null);
+    }
+  }, [draggingRef]);
+
+  useEffect(() => {
     if (!hoverTooltip) return;
     const dismiss = () => setHoverTooltip(null);
     window.addEventListener('scroll', dismiss, { passive: true, capture: true });
@@ -155,6 +228,25 @@ export function ItemGrid({
       window.removeEventListener('scroll', dismiss, { capture: true });
     };
   }, [hoverTooltip]);
+
+  const isDraggingFromThisGrid =
+    draggingRef !== null &&
+    draggingRef.container === container &&
+    (container !== 'sharedStash' || (draggingRef.stashPage ?? 0) === (stashPage ?? 0));
+
+  const dragFootprintSize = useMemo(() => {
+    if (draggingSize) {
+      return { w: Math.max(1, draggingSize.w), h: Math.max(1, draggingSize.h) };
+    }
+    if (isDraggingFromThisGrid && draggingRef) {
+      const fp = getItemFootprintInGrid(grid, cols, rows, draggingRef.index + 1);
+      if (fp) return { w: fp.w, h: fp.h };
+    }
+    return { w: 1, h: 1 };
+  }, [draggingSize, isDraggingFromThisGrid, draggingRef, grid, cols, rows]);
+
+  const dragIgnoreItemId =
+    isDraggingFromThisGrid && draggingRef ? draggingRef.index + 1 : undefined;
 
   const hoverPlacementValid = useMemo(() => {
     if (!movingContext || !hoverCell) return false;
@@ -169,6 +261,30 @@ export function ItemGrid({
       movingContext.itemId,
     );
   }, [movingContext, hoverCell, grid, cols, rows]);
+
+  const dragPlacementValid = useMemo(() => {
+    if (!dragHoverCell) return false;
+    return canPlaceInGrid(
+      grid,
+      cols,
+      rows,
+      dragHoverCell.col,
+      dragHoverCell.row,
+      dragFootprintSize.w,
+      dragFootprintSize.h,
+      dragIgnoreItemId,
+    );
+  }, [dragHoverCell, grid, cols, rows, dragFootprintSize, dragIgnoreItemId]);
+
+  const computeCellFromPointer = (clientX: number, clientY: number): { col: number; row: number } | null => {
+    const el = boardRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const col = Math.max(0, Math.min(cols - 1, Math.floor(((clientX - rect.left) / rect.width) * cols)));
+    const row = Math.max(0, Math.min(rows - 1, Math.floor(((clientY - rect.top) / rect.height) * rows)));
+    return { col, row };
+  };
 
   const makeItemRef = (listIndex: number): SelectedItemRef =>
     container === 'sharedStash'
@@ -185,12 +301,72 @@ export function ItemGrid({
   };
 
   const handleTileEnter = (item: PkItem, e: MouseEvent<HTMLButtonElement>) => {
-    if (isMoveActive) return;
+    if (isMoveActive || draggingRef) return;
     setHoverTooltip({ item, rect: e.currentTarget.getBoundingClientRect() });
   };
 
   const handleTileLeave = () => {
     setHoverTooltip(null);
+  };
+
+  const handleTileDragStart = (
+    listIndex: number,
+    itemName: string,
+    e: DragEvent<HTMLButtonElement>,
+  ) => {
+    if (isMoveActive) {
+      e.preventDefault();
+      return;
+    }
+    const ref = makeItemRef(listIndex);
+    setHoverTooltip(null);
+    e.dataTransfer.setData(TH4_ITEM_DRAG_MIME, JSON.stringify(ref));
+    e.dataTransfer.setData('text/plain', itemName);
+    e.dataTransfer.effectAllowed = 'move';
+    onDragStartItem?.(ref);
+  };
+
+  const handleTileDragEnd = () => {
+    setDragHoverCell(null);
+    onDragEndItem?.();
+  };
+
+  const handleBoardDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!onDropItem) return;
+    const hasPayload =
+      draggingRef !== null || e.dataTransfer.types.includes(TH4_ITEM_DRAG_MIME);
+    if (!hasPayload) return;
+
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const cell = computeCellFromPointer(e.clientX, e.clientY);
+    if (cell) {
+      setDragHoverCell((prev) =>
+        prev && prev.col === cell.col && prev.row === cell.row ? prev : cell,
+      );
+    }
+  };
+
+  const handleBoardDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    const nextTarget = e.relatedTarget as Node | null;
+    if (nextTarget && e.currentTarget.contains(nextTarget)) {
+      return;
+    }
+    setDragHoverCell(null);
+  };
+
+  const handleBoardDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!onDropItem) return;
+    const fromRef = draggingRef ?? parseDraggedItemRef(e.dataTransfer);
+    if (!fromRef) return;
+
+    e.preventDefault();
+    const cell = computeCellFromPointer(e.clientX, e.clientY) ?? dragHoverCell;
+    setDragHoverCell(null);
+    if (cell) {
+      onDropItem(fromRef, cell.col, cell.row);
+    }
+    onDragEndItem?.();
   };
 
   const handleCellClick = (col: number, row: number) => {
@@ -215,14 +391,22 @@ export function ItemGrid({
   const totalCells = cols * rows;
   const totalItems = placedItems.length + unplacedItems.length;
 
-  // Compute clamped visual bounds for the move preview overlay
-  const previewBounds =
-    movingContext && hoverCell
+  // Unified preview overlay for either active HTML5 drag-over or click-to-move targeting
+  const activePreview = dragHoverCell
+    ? {
+        col: dragHoverCell.col,
+        row: dragHoverCell.row,
+        w: Math.min(dragFootprintSize.w, cols - dragHoverCell.col),
+        h: Math.min(dragFootprintSize.h, rows - dragHoverCell.row),
+        valid: dragPlacementValid,
+      }
+    : movingContext && hoverCell
       ? {
           col: hoverCell.col,
           row: hoverCell.row,
           w: Math.min(movingContext.w, cols - hoverCell.col),
           h: Math.min(movingContext.h, rows - hoverCell.row),
+          valid: hoverPlacementValid,
         }
       : null;
 
@@ -247,6 +431,18 @@ export function ItemGrid({
           <span>
             {occupiedCellCount}/{totalCells} cells
           </span>
+          {onAutoSort && (
+            <button
+              type="button"
+              disabled={totalItems === 0}
+              onClick={onAutoSort}
+              title={`Auto-sort ${title} (packs largest items tightly)`}
+              className="btn-stone ml-1 rounded px-2 py-0.5 font-sans text-[10px] uppercase"
+            >
+              <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+              Auto-Sort
+            </button>
+          )}
         </div>
       </div>
 
@@ -279,6 +475,7 @@ export function ItemGrid({
       {/* Exact cols × rows 2D Grid Board */}
       <div className="stone-inset overflow-hidden rounded-md p-1.5">
         <div
+          ref={boardRef}
           className="relative mx-auto w-full select-none"
           style={{
             maxWidth: `${cols * 46}px`,
@@ -288,6 +485,9 @@ export function ItemGrid({
             setHoverCell(null);
             setHoverTooltip(null);
           }}
+          onDragOver={handleBoardDragOver}
+          onDragLeave={handleBoardDragLeave}
+          onDrop={handleBoardDrop}
         >
           {/* Layer 1: Exact cols × rows background .inv-slot cells */}
           <div
@@ -301,13 +501,13 @@ export function ItemGrid({
               const row = Math.floor(cellIdx / cols);
               const col = cellIdx % cols;
 
-              // Check if cell falls within hovered move footprint
-              const inMoveFootprint =
-                previewBounds !== null &&
-                col >= previewBounds.col &&
-                col < previewBounds.col + previewBounds.w &&
-                row >= previewBounds.row &&
-                row < previewBounds.row + previewBounds.h;
+              // Check if cell falls within hovered move or drag footprint
+              const inTargetFootprint =
+                activePreview !== null &&
+                col >= activePreview.col &&
+                col < activePreview.col + activePreview.w &&
+                row >= activePreview.row &&
+                row < activePreview.row + activePreview.h;
 
               return (
                 <div
@@ -322,12 +522,12 @@ export function ItemGrid({
                       : ''
                   }`}
                   style={
-                    inMoveFootprint
+                    inTargetFootprint
                       ? {
-                          background: hoverPlacementValid
+                          background: activePreview.valid
                             ? 'rgba(16, 185, 129, 0.22)'
                             : 'rgba(217, 56, 58, 0.26)',
-                          borderColor: hoverPlacementValid
+                          borderColor: activePreview.valid
                             ? 'rgba(52, 211, 153, 0.7)'
                             : 'rgba(217, 56, 58, 0.78)',
                         }
@@ -346,6 +546,9 @@ export function ItemGrid({
               const selected = isItemSelected(listIndex);
               const isMovingThisItem =
                 movingContext !== null && movingContext.listIndex === listIndex;
+              const isBeingDragged =
+                isDraggingFromThisGrid && draggingRef?.index === listIndex;
+              const isGhost = isMovingThisItem || isBeingDragged;
               const isTiny = footprint.w === 1 && footprint.h === 1;
               const isTall = footprint.h >= 3;
               const isUnidentified = !info.identified && !info.isGold && !info.isGem;
@@ -367,8 +570,8 @@ export function ItemGrid({
                 boxShadow: selected
                   ? '0 0 0 2px #e0bd6f, 0 0 16px rgba(224, 189, 111, 0.5), inset 0 1px 0 rgba(255, 240, 200, 0.35)'
                   : `inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.8), 0 1px 4px rgba(0, 0, 0, 0.65)`,
-                opacity: isMovingThisItem ? 0.52 : 1,
-                borderStyle: isMovingThisItem ? 'dashed' : 'solid',
+                opacity: isGhost ? 0.48 : 1,
+                borderStyle: isGhost ? 'dashed' : 'solid',
               };
 
               const textFallback = (
@@ -421,9 +624,12 @@ export function ItemGrid({
                   <button
                     type="button"
                     disabled={isMoveActive}
+                    draggable={!isMoveActive}
                     onClick={() => onSelect(makeItemRef(listIndex))}
                     onMouseEnter={(e) => handleTileEnter(item, e)}
                     onMouseLeave={handleTileLeave}
+                    onDragStart={(e) => handleTileDragStart(listIndex, info.name, e)}
+                    onDragEnd={handleTileDragEnd}
                     style={tileStyle}
                     aria-label={`${info.name} (${rarityMeta.label}, ${footprint.w}x${footprint.h} at col ${footprint.col} row ${footprint.row})`}
                     aria-pressed={selected}
@@ -432,7 +638,7 @@ export function ItemGrid({
                     } ${rarityMeta.borderClass} ${
                       isMoveActive
                         ? 'pointer-events-none'
-                        : 'pointer-events-auto cursor-pointer hover:brightness-115'
+                        : 'pointer-events-auto cursor-grab hover:brightness-115 active:cursor-grabbing'
                     }`}
                   >
                     {/* Authentic Diablo Pixel Artwork (falls back cleanly to shortCode/name) */}
@@ -479,19 +685,19 @@ export function ItemGrid({
             })}
           </div>
 
-          {/* Layer 3: Unified Crisp Move-Target Footprint Outline */}
-          {previewBounds && (
+          {/* Layer 3: Unified Crisp Move / Drag-Target Footprint Outline */}
+          {activePreview && (
             <div
               className={`pointer-events-none absolute z-30 rounded-[3px] border-2 transition-all duration-75 ${
-                hoverPlacementValid
+                activePreview.valid
                   ? 'border-emerald-400 bg-emerald-400/18 shadow-[0_0_16px_rgba(52,211,153,0.45)]'
                   : 'border-crimson-bright bg-crimson-bright/22 shadow-[0_0_16px_rgba(217,56,58,0.5)]'
               }`}
               style={{
-                left: `${(previewBounds.col / cols) * 100}%`,
-                top: `${(previewBounds.row / rows) * 100}%`,
-                width: `${(previewBounds.w / cols) * 100}%`,
-                height: `${(previewBounds.h / rows) * 100}%`,
+                left: `${(activePreview.col / cols) * 100}%`,
+                top: `${(activePreview.row / rows) * 100}%`,
+                width: `${(activePreview.w / cols) * 100}%`,
+                height: `${(activePreview.h / rows) * 100}%`,
               }}
             />
           )}

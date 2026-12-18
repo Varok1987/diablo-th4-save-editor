@@ -3,6 +3,7 @@ import {
   useMemo,
   useState,
   type CSSProperties,
+  type DragEvent,
   type FormEvent,
   type MouseEvent,
 } from 'react';
@@ -26,13 +27,19 @@ import {
   SocketPips,
   formatCompactGold,
 } from '@/components/DiabloTooltip';
-import { ItemGrid, type GridContainerType } from '@/components/ItemGrid';
+import {
+  ItemGrid,
+  TH4_ITEM_DRAG_MIME,
+  type GridContainerType,
+} from '@/components/ItemGrid';
 import { PkItemSprite } from '@/components/ItemSprite';
 import { Paperdoll } from '@/components/Paperdoll';
-import { GRID_SPECS } from '@/engine/grid';
+import { getItemGridSize } from '@/engine/catalog';
+import { GRID_SPECS, getItemFootprintInGrid } from '@/engine/grid';
 import { SPDLIST_COUNT } from '@/engine/hero';
 import { describeItem } from '@/engine/itemDisplay';
 import { createEmptyPkItem, isEmptyPkItem } from '@/engine/pkitem';
+import { getItemAtRef } from '@/engine/savefile';
 import {
   PERSONAL_STASH_CELLS,
   SHARED_STASH_CELLS,
@@ -62,6 +69,18 @@ export interface InventoryViewProps {
   activeStashPage: number;
   onActiveStashPageChange: (page: number) => void;
   onUnlockedStashTabsChange: (tabs: number) => void;
+  onAutoSort?: (
+    container: 'invList' | 'sigilList' | 'personalStash' | 'sharedStash',
+    stashPage?: number,
+  ) => void;
+  onDropItemToGrid?: (
+    fromRef: SelectedItemRef,
+    destContainer: 'invList' | 'sigilList' | 'personalStash' | 'sharedStash',
+    destCol: number,
+    destRow: number,
+    destStashPage?: number,
+  ) => void;
+  onDropItemToBodySlot?: (fromRef: SelectedItemRef, slotIndex: number) => void;
 }
 
 type BagSubTab = 'invList' | 'sigilList';
@@ -91,10 +110,14 @@ export function InventoryView({
   activeStashPage,
   onActiveStashPageChange,
   onUnlockedStashTabsChange,
+  onAutoSort,
+  onDropItemToGrid,
+  onDropItemToBodySlot,
 }: InventoryViewProps) {
   const [bagTab, setBagTab] = useState<BagSubTab>('invList');
   const [moveMode, setMoveMode] = useState(false);
   const [beltHover, setBeltHover] = useState<BeltHoverState | null>(null);
+  const [draggingRef, setDraggingRef] = useState<SelectedItemRef | null>(null);
 
   const safeStashPage = clampInt(activeStashPage, 0, SHARED_STASH_PAGE_COUNT - 1);
   const unlockedTabs = clampInt(
@@ -123,10 +146,88 @@ export function InventoryView({
     }
   }, [selectedRef?.container]);
 
-  // Exit move mode when switching views, tabs, stash pages, or deselecting grid items
+  // Exit move mode & clear drag state when switching views, tabs, or stash pages
   useEffect(() => {
     setMoveMode(false);
+    setDraggingRef(null);
   }, [mode, bagTab, safeStashPage]);
+
+  // Dismiss belt tooltip when dragging begins
+  useEffect(() => {
+    if (draggingRef) {
+      setBeltHover(null);
+    }
+  }, [draggingRef]);
+
+  // Resolve active dragged item's w×h footprint for live green/crimson grid drop previews
+  const draggingSize = useMemo(() => {
+    if (!draggingRef) return null;
+    const draggedItem = getItemAtRef(save, draggingRef);
+    if (!draggedItem || isEmptyPkItem(draggedItem)) return null;
+    if (catalogs) {
+      return getItemGridSize(draggedItem, catalogs);
+    }
+    if (draggingRef.container === 'invList') {
+      const fp = getItemFootprintInGrid(
+        save.hero.invGrid,
+        GRID_SPECS.inv.cols,
+        GRID_SPECS.inv.rows,
+        draggingRef.index + 1,
+      );
+      if (fp) return { w: fp.w, h: fp.h };
+    } else if (draggingRef.container === 'sigilList') {
+      const fp = getItemFootprintInGrid(
+        save.hero.sigilGrid,
+        GRID_SPECS.sigil.cols,
+        GRID_SPECS.sigil.rows,
+        draggingRef.index + 1,
+      );
+      if (fp) return { w: fp.w, h: fp.h };
+    } else if (draggingRef.container === 'personalStash' && save.personalStash) {
+      const fp = getItemFootprintInGrid(
+        save.personalStash.grid,
+        GRID_SPECS.personalStash.cols,
+        GRID_SPECS.personalStash.rows,
+        draggingRef.index + 1,
+      );
+      if (fp) return { w: fp.w, h: fp.h };
+    } else if (draggingRef.container === 'sharedStash' && save.sharedStash) {
+      const page = save.sharedStash.pages[draggingRef.stashPage ?? 0];
+      if (page) {
+        const fp = getItemFootprintInGrid(
+          page.grid,
+          GRID_SPECS.sharedStashPage.cols,
+          GRID_SPECS.sharedStashPage.rows,
+          draggingRef.index + 1,
+        );
+        if (fp) return { w: fp.w, h: fp.h };
+      }
+    }
+    return { w: 1, h: 1 };
+  }, [draggingRef, save, catalogs]);
+
+  const handleDropToGrid = (
+    fromRef: SelectedItemRef,
+    destContainer: GridContainerType,
+    destCol: number,
+    destRow: number,
+    destStashPage?: number,
+  ) => {
+    setDraggingRef(null);
+    setMoveMode(false);
+    if (onDropItemToGrid) {
+      onDropItemToGrid(fromRef, destContainer, destCol, destRow, destStashPage);
+      return;
+    }
+    // Graceful same-grid fallback when only onMoveItem is provided
+    const sameGrid =
+      fromRef.container === destContainer &&
+      (destContainer !== 'sharedStash' ||
+        (fromRef.stashPage ?? 0) === (destStashPage ?? 0));
+    if (sameGrid) {
+      onMoveItem(destContainer, fromRef.index, destCol, destRow, destStashPage);
+    }
+  };
 
   useEffect(() => {
     if (!selectedRef) {
@@ -271,6 +372,10 @@ export function InventoryView({
           catalogs={catalogs}
           selectedRef={selectedRef}
           onSelect={onSelect}
+          draggingRef={draggingRef}
+          onDragStartItem={setDraggingRef}
+          onDragEndItem={() => setDraggingRef(null)}
+          onDropToBodySlot={onDropItemToBodySlot}
         />
 
         {/* Right Column: Tabbed Backpack / Sigil Bag + 8-Slot Belt */}
@@ -350,6 +455,14 @@ export function InventoryView({
                 onMoveItem={(idx, col, row) =>
                   handleMoveInContainer('invList', idx, col, row)
                 }
+                onAutoSort={onAutoSort ? () => onAutoSort('invList') : undefined}
+                draggingRef={draggingRef}
+                draggingSize={draggingSize}
+                onDragStartItem={setDraggingRef}
+                onDragEndItem={() => setDraggingRef(null)}
+                onDropItem={(fromRef, col, row) =>
+                  handleDropToGrid(fromRef, 'invList', col, row)
+                }
               />
             ) : (
               <ItemGrid
@@ -366,6 +479,14 @@ export function InventoryView({
                 onSelect={onSelect}
                 onMoveItem={(idx, col, row) =>
                   handleMoveInContainer('sigilList', idx, col, row)
+                }
+                onAutoSort={onAutoSort ? () => onAutoSort('sigilList') : undefined}
+                draggingRef={draggingRef}
+                draggingSize={draggingSize}
+                onDragStartItem={setDraggingRef}
+                onDragEndItem={() => setDraggingRef(null)}
+                onDropItem={(fromRef, col, row) =>
+                  handleDropToGrid(fromRef, 'sigilList', col, row)
                 }
               />
             )}
@@ -398,29 +519,52 @@ export function InventoryView({
                   const selected =
                     selectedRef?.container === 'spdList' && selectedRef.index === slotIdx;
 
-                  const tileStyle: CSSProperties = occupied
-                    ? {
-                        borderColor: selected ? '#e0bd6f' : `${accentHex}99`,
-                        background: info.isGold
-                          ? 'linear-gradient(180deg, rgba(245, 208, 76, 0.24) 0%, rgba(44, 32, 10, 0.94) 100%)'
-                          : `linear-gradient(180deg, ${accentHex}24 0%, rgba(15, 13, 20, 0.94) 100%)`,
-                        boxShadow: selected
-                          ? '0 0 0 2px #e0bd6f, 0 0 14px rgba(224, 189, 111, 0.45)'
-                          : `inset 0 0 10px ${accentHex}18`,
-                      }
-                    : selected
+                  const isBeingDragged =
+                    draggingRef?.container === 'spdList' && draggingRef.index === slotIdx;
+
+                  const tileStyle: CSSProperties = {
+                    ...(occupied
                       ? {
-                          borderColor: '#e0bd6f',
-                          boxShadow: '0 0 0 2px #e0bd6f, 0 0 14px rgba(224, 189, 111, 0.4)',
+                          borderColor: selected ? '#e0bd6f' : `${accentHex}99`,
+                          background: info.isGold
+                            ? 'linear-gradient(180deg, rgba(245, 208, 76, 0.24) 0%, rgba(44, 32, 10, 0.94) 100%)'
+                            : `linear-gradient(180deg, ${accentHex}24 0%, rgba(15, 13, 20, 0.94) 100%)`,
+                          boxShadow: selected
+                            ? '0 0 0 2px #e0bd6f, 0 0 14px rgba(224, 189, 111, 0.45)'
+                            : `inset 0 0 10px ${accentHex}18`,
                         }
-                      : {};
+                      : selected
+                        ? {
+                            borderColor: '#e0bd6f',
+                            boxShadow: '0 0 0 2px #e0bd6f, 0 0 14px rgba(224, 189, 111, 0.4)',
+                          }
+                        : {}),
+                    ...(isBeingDragged ? { opacity: 0.48, borderStyle: 'dashed' } : {}),
+                  };
 
                   const handleBeltEnter = (e: MouseEvent<HTMLButtonElement>) => {
-                    if (!occupied) {
+                    if (!occupied || draggingRef) {
                       setBeltHover(null);
                       return;
                     }
                     setBeltHover({ item, rect: e.currentTarget.getBoundingClientRect() });
+                  };
+
+                  const handleBeltDragStart = (e: DragEvent<HTMLButtonElement>) => {
+                    if (!occupied) {
+                      e.preventDefault();
+                      return;
+                    }
+                    const ref: SelectedItemRef = { container: 'spdList', index: slotIdx };
+                    setBeltHover(null);
+                    e.dataTransfer.setData(TH4_ITEM_DRAG_MIME, JSON.stringify(ref));
+                    e.dataTransfer.setData('text/plain', info.name);
+                    e.dataTransfer.effectAllowed = 'move';
+                    setDraggingRef(ref);
+                  };
+
+                  const handleBeltDragEnd = () => {
+                    setDraggingRef(null);
                   };
 
                   const beltTextFallback = (
@@ -449,9 +593,12 @@ export function InventoryView({
                     <button
                       key={slotIdx}
                       type="button"
+                      draggable={occupied}
                       onClick={() => onSelect({ container: 'spdList', index: slotIdx })}
                       onMouseEnter={handleBeltEnter}
                       onMouseLeave={() => setBeltHover(null)}
+                      onDragStart={handleBeltDragStart}
+                      onDragEnd={handleBeltDragEnd}
                       style={tileStyle}
                       aria-label={
                         occupied
@@ -459,7 +606,9 @@ export function InventoryView({
                           : `Belt Slot ${slotIdx + 1}: Empty`
                       }
                       aria-pressed={selected}
-                      className="inv-slot relative flex h-14 cursor-pointer items-center justify-center overflow-hidden rounded-[3px] p-0.5 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright"
+                      className={`inv-slot relative flex h-14 items-center justify-center overflow-hidden rounded-[3px] p-0.5 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright ${
+                        occupied ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                      }`}
                     >
                       {/* Hotkey Number Badge (1..8) */}
                       <span className="pointer-events-none absolute top-0.5 left-1 z-10 font-mono text-[8px] font-semibold leading-none text-rune/90">
@@ -593,6 +742,14 @@ export function InventoryView({
             onSelect={onSelect}
             onMoveItem={(idx, col, row) =>
               handleMoveInContainer('personalStash', idx, col, row)
+            }
+            onAutoSort={onAutoSort ? () => onAutoSort('personalStash') : undefined}
+            draggingRef={draggingRef}
+            draggingSize={draggingSize}
+            onDragStartItem={setDraggingRef}
+            onDragEndItem={() => setDraggingRef(null)}
+            onDropItem={(fromRef, col, row) =>
+              handleDropToGrid(fromRef, 'personalStash', col, row)
             }
           />
         </section>
@@ -904,6 +1061,16 @@ export function InventoryView({
           onSelect={onSelect}
           onMoveItem={(idx, col, row) =>
             handleMoveInContainer('sharedStash', idx, col, row, safeStashPage)
+          }
+          onAutoSort={
+            onAutoSort ? () => onAutoSort('sharedStash', safeStashPage) : undefined
+          }
+          draggingRef={draggingRef}
+          draggingSize={draggingSize}
+          onDragStartItem={setDraggingRef}
+          onDragEndItem={() => setDraggingRef(null)}
+          onDropItem={(fromRef, col, row) =>
+            handleDropToGrid(fromRef, 'sharedStash', col, row, safeStashPage)
           }
         />
       </section>

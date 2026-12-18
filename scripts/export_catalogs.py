@@ -57,6 +57,60 @@ VA_GEM_TABLE = 0x031B8158
 GEM_COUNT = 120
 GEM_STRIDE = 0x15
 VA_ELEMENT_NAMES = 0x031C4D4C
+VA_MONSTER_CLASS_NAMES = 0x031C4D68
+VA_WEAPON_TYPE_NAMES = 0x031C4D78
+VA_ATTR_NAMES = 0x031C4D94
+
+UNIQUE_AFFIX_OFFSET = 0x22
+UNIQUE_MAX_AFFIXES = 20
+AFFIX_SPEC_STRIDE = 15  # 0x0F: <BHhhhhhh (pid, param, mn1, mx1, mn2, mx2, mn3, mx3)
+
+SET_BONUS_COUNT_OFFSET = 0x4C
+SET_BONUSES_OFFSET = 0x50
+SET_BONUS_STRIDE = 19  # 0x13: <i req_pieces + 15-byte AffixSpec
+SET_MAX_BONUSES = 10
+
+# All 38 TH4 BaseActions (0..37), verified from static ctor 0x0195D53B -> 0x041C78F8 (stride 0x0D)
+BASE_ACTION_NAMES: tuple[str, ...] = (
+    "Do nothing",
+    "Fire melee",
+    "Lightning melee",
+    "Magic melee",
+    "Acid melee",
+    "Holy melee",
+    "Cold melee",
+    "Fire ranged",
+    "Lightning ranged",
+    "Magic ranged",
+    "Acid ranged",
+    "Holy ranged",
+    "Cold ranged",
+    "Life leech on melee hit:",
+    "Mana leech on melee hit:",
+    "Damage taken to mana",
+    "Thorns damage",
+    "Wine heal",
+    "Damage",
+    "Armor",
+    "Spell damage",
+    "Summon damage",
+    "Knocks target back",
+    "Multishot",
+    "Infravision",
+    "Lose all regeneration",
+    "Lose all resistances",
+    "+(10 + CLVL/6) seconds to Fury / Concentration duration",
+    "fast blocking speed",
+    "fires random speed arrows",
+    "doubles basic life regeneration",
+    "doubles basic mana regeneration",
+    "+20 armor against demons",
+    "+15 armor against undead",
+    "-25% mana cost",
+    "30% chance of dealing +50% damage",
+    "Randomized damage: 80-150%",
+    "Randomly increased life stealing",
+)
 
 VA_CLASS_TABLE = 0x03FC1218
 CLASS_COUNT = 6
@@ -647,6 +701,384 @@ def format_gem_bonus(bonus_type: int, val: int, elem_names: list[str]) -> str:
     return templates.get(bonus_type, f"Bonus #{bonus_type}: {sign}")
 
 
+def _cap_first(text: str) -> str:
+    if text and text[0].islower():
+        return text[0].upper() + text[1:]
+    return text
+
+
+def _trunc_div(a: int, b: int) -> int:
+    """C-style signed integer division truncating toward zero."""
+    return int(a / b)
+
+
+def _fmt_signed(mn: int, mx: int) -> str:
+    lo, hi = (mn, mx) if mn <= mx else (mx, mn)
+    if lo == hi:
+        return f"{lo:+d}"
+    if lo >= 0 and hi >= 0:
+        return f"+{lo}–{hi}"
+    if lo < 0 and hi < 0:
+        return f"-({abs(hi)}–{abs(lo)})"
+    return f"{lo:+d} to {hi:+d}"
+
+
+def _fmt_unsigned(mn: int, mx: int) -> str:
+    lo, hi = (mn, mx) if mn <= mx else (mx, mn)
+    if lo == hi:
+        return str(lo)
+    if lo >= 0 and hi >= 0:
+        return f"{lo}–{hi}"
+    if lo < 0 and hi < 0:
+        return f"-({abs(hi)}–{abs(lo)})"
+    return f"{lo} to {hi}"
+
+
+def _fmt_pair(mn1: int, mx1: int, mn2: int, mx2: int) -> str:
+    """Replicates TH4's range-pair formatter (0x01D06D97) for unrolled (v1_range, v2_range) specs."""
+    lo1, hi1 = (mn1, mx1) if mn1 <= mx1 else (mx1, mn1)
+    lo2, hi2 = (mn2, mx2) if mn2 <= mx2 else (mx2, mn2)
+    if (lo2 == 0 and hi2 == 0) or (lo1 == hi1 == lo2 == hi2):
+        return _fmt_signed(lo1, hi1)
+    if lo1 == hi1 and lo2 == hi2:
+        sign = "-" if lo1 < 0 else "+"
+        return f"{sign}({abs(lo1)}–{abs(lo2)})"
+    neg = lo1 < 0 and hi1 <= 0
+    sign = "-" if neg else "+"
+    if neg:
+        a_lo, a_hi = abs(hi1), abs(lo1)
+        b_lo, b_hi = abs(hi2), abs(lo2)
+    else:
+        a_lo, a_hi = lo1, hi1
+        b_lo, b_hi = lo2, hi2
+    p1 = str(a_lo) if a_lo == a_hi else f"{a_lo}–{a_hi}"
+    p2 = str(b_lo) if b_lo == b_hi else f"{b_lo}–{b_hi}"
+    return f"{sign}({p1} to {p2})"
+
+
+def _fmt_clvl(label: str, is_pct: bool, mn1: int, mx1: int, mn2: int, mx2: int) -> str:
+    """Formats TH4 CLVL-scaling AffixEffect entries (PIDs 85..112, coeff = v2 * 0.01)."""
+    lo1, hi1 = (mn1, mx1) if mn1 <= mx1 else (mx1, mn1)
+    lo2, hi2 = (mn2, mx2) if mn2 <= mx2 else (mx2, mn2)
+    pct = "%" if is_pct else ""
+    has_base = lo1 != 0 or hi1 != 0
+    c_lo = lo2 * 0.01
+    c_hi = hi2 * 0.01
+    if lo2 == hi2:
+        if not has_base:
+            if lo2 < 0:
+                return f"{label}-(CLVL x {abs(c_lo):g}){pct}"
+            return f"{label}+(CLVL x {c_lo:g}){pct}"
+        base_s = _fmt_unsigned(lo1, hi1)
+        if lo2 < 0:
+            return f"{label}+({base_s} - CLVL x {abs(c_lo):g}){pct}"
+        return f"{label}+({base_s} + CLVL x {c_lo:g}){pct}"
+    base_prefix = f"{_fmt_unsigned(lo1, hi1)} + " if has_base else ""
+    if lo2 < 0 and hi2 < 0:
+        return f"{label}-({base_prefix}CLVL x {abs(c_hi):g}–{abs(c_lo):g}){pct}"
+    return f"{label}+({base_prefix}CLVL x {c_lo:g}–{c_hi:g}){pct}"
+
+
+def format_affix_spec(
+    pid: int,
+    param: int,
+    mn1: int,
+    mx1: int,
+    mn2: int,
+    mx2: int,
+    mn3: int,
+    mx3: int,
+    *,
+    elem_names: list[str],
+    mclass_names: list[str],
+    wtype_names: list[str],
+    attr_names: list[str],
+    spell_names: dict[int, str],
+) -> tuple[str | None, bool]:
+    """
+    Formats a 15-byte TH4 AffixSpec using all 113 AffixEffect formatters verified from
+    static ctor 0x0195CAA7 -> 0x02FD2048 and 38 BaseActions from 0x0195D53B -> 0x041C78F8.
+
+    Returns (formatted_line_or_None_if_silent, is_known).
+    """
+
+    def elem(idx: int) -> str:
+        return elem_names[idx] if 0 <= idx < len(elem_names) else f"Element #{idx}"
+
+    def mclass(idx: int) -> str:
+        return mclass_names[idx] if 0 <= idx < len(mclass_names) else f"Monsters #{idx}"
+
+    def wtype(idx: int) -> str:
+        return wtype_names[idx] if 0 <= idx < len(wtype_names) else f"Weapon #{idx}"
+
+    def attr(idx: int) -> str:
+        return attr_names[idx] if 0 <= idx < len(attr_names) else f"Attribute #{idx}"
+
+    def spell(idx: int) -> str:
+        return spell_names.get(idx, f"Spell #{idx}")
+
+    def action(idx: int) -> str:
+        return BASE_ACTION_NAMES[idx] if 0 <= idx < len(BASE_ACTION_NAMES) else f"Effect #{idx}"
+
+    if (
+        pid == 0
+        and param == 0
+        and mn1 == 0
+        and mx1 == 0
+        and mn2 == 0
+        and mx2 == 0
+        and mn3 == 0
+        and mx3 == 0
+    ):
+        # Empty/unused zeroed affix slot inside numAffixes
+        return None, True
+    if pid == 0:
+        return f"Accuracy: {_fmt_signed(mn3, mx3)}", True
+    if pid == 1:
+        return f"{_fmt_signed(mn1, mx1)}% weapon damage", True
+    if pid == 2:
+        return f"{_fmt_signed(mn3, mx3)} accuracy, {_fmt_signed(mn1, mx1)}% weapon damage", True
+    if pid == 3:
+        return f"{_fmt_signed(mn1, mx1)}% to armor", True
+    if pid == 4:
+        return f"Armor class: {_fmt_unsigned(mn1, mx1)}", True
+    if pid == 5:
+        return f"{_fmt_signed(mn1, mx1)} to armor", True
+    if pid == 6:
+        return f"{_fmt_signed(mn1, mx1)} to all resistance", True
+    if pid == 7:
+        lo, hi = (mn1, mx1) if mn1 <= mx1 else (mx1, mn1)
+        if lo < 0 and hi < 0:
+            a_lo, a_hi = abs(hi), abs(lo)
+            unit = "level" if a_lo == a_hi == 1 else "levels"
+            return f"Spells are decreased {_fmt_unsigned(a_lo, a_hi)} {unit}", True
+        unit = "level" if lo == hi == 1 else "levels"
+        return f"Spells are increased {_fmt_unsigned(lo, hi)} {unit}", True
+    if pid == 8:
+        return "Extra charges", True
+    if pid == 9:
+        v = _fmt_unsigned(mn1, mx1)
+        return f"{v} / {v} {spell(param)} charges", True
+    if pid == 10:
+        return f"{_fmt_pair(mn1, mx1, mn2, mx2)} {action(param)} damage", True
+    if pid == 11:
+        return f"{_fmt_signed(mn1, mx1)} to {attr(param)}", True
+    if pid == 12:
+        return f"{_fmt_signed(mn1, mx1)} to all attributes", True
+    if pid == 13:
+        return f"{_fmt_signed(mn1, mx1)} damage from enemies", True
+    if pid == 14:
+        return f"{_fmt_signed(mn1, mx1)} to hit points", True
+    if pid == 15:
+        return f"{_fmt_signed(mn1, mx1)} to mana", True
+    if pid == 16:
+        return "High durability", True
+    if pid == 17:
+        return "Decreased durability", True
+    if pid == 18:
+        return "Indestructible", True
+    if pid == 19:
+        return f"+{_fmt_unsigned(mn1 * 10, mx1 * 10)}% light radius", True
+    if pid == 20:
+        return f"-{_fmt_unsigned(mn1 * 10, mx1 * 10)}% light radius", True
+    if pid == 21:
+        return _cap_first(action(param)), True
+    if pid == 22:
+        return f"{_fmt_signed(mn1, mx1)}% total melee damage to {mclass(param)}", True
+    if pid == 23:
+        return f"Melee hits leech {_fmt_unsigned(mn1, mn1)}% mana", True
+    if pid == 24:
+        return f"Melee hits leech {_fmt_unsigned(mn1, mn1)}% life", True
+    if pid == 25:
+        p1 = _trunc_div(mn1 * 100, 16)
+        p2 = _trunc_div(mx1 * 100, 16)
+        return f"Armor piercing: {_fmt_signed(p1, p2)}%", True
+    if pid == 26:
+        tiers = ("Quick", "Fast", "Faster", "Fastest")
+        idx = max(0, min(3, mn1 - 1))
+        return f"{tiers[idx]} attack", True
+    if pid == 27:
+        tiers = ("Fast", "Faster", "Fastest")
+        idx = max(0, min(2, mn1 - 1))
+        return f"{tiers[idx]} hit recovery", True
+    if pid == 28:
+        return f"Adds {_fmt_unsigned(mn1, mx1)} physical damage", True
+    if pid == 29:
+        # ApplyItemPower (0x01E3A474) writes minDmg=mn1, maxDmg=mx1; 0x01D0367B calls format_pair(minDmg, maxDmg)
+        return f"Unusual item damage: {_fmt_pair(mn1, mn1, mx1, mx1)}", True
+    if pid == 30:
+        return "Unusual durability", True
+    if pid == 31:
+        return "One handed item", True
+    if pid == 32:
+        return "No strength requirement", True
+    if pid == 33:
+        # Internal ItemStruct._iCurs sprite override (AffixEffect[33].fn == NULL)
+        return None, True
+    if pid == 34:
+        return f"Low dur, {_fmt_signed(mn1 * 2 + 140, mx1 * 2 + 140)}% damage", True
+    if pid == 35:
+        return "50% Mana moved to Health", True
+    if pid == 36:
+        return "40% Health moved to Mana", True
+    if pid == 37:
+        return f"{_fmt_signed(mn1, mx1)}% to Gold Found", True
+    if pid == 38:
+        return f"{_fmt_pair(mn1, mx1, mn2, mx2)} to Gold Found", True
+    if pid == 39:
+        return f"{_fmt_signed(mn1, mx1)}% chance of finding magic items", True
+    if pid == 40:
+        return f"{spell(param)}: {_fmt_signed(mn1, mx1)} spell levels", True
+    if pid == 41:
+        return f"{spell(param)} spell damage: {_fmt_signed(mn1, mx1)}%", True
+    if pid == 42:
+        if (mn1 == 0 and mx1 == 0) or (mn2 == 0 and mx2 == 0):
+            return f"{spell(param)} spell: {_fmt_signed(mn3, mx3)} accuracy", True
+        dmg = _fmt_pair(mn1, mx1, mn2, mx2)
+        if mn3 == 0 and mx3 == 0:
+            return f"{dmg} to {spell(param)} spell damage", True
+        return f"{dmg} to {spell(param)} spell damage, {_fmt_signed(mn3, mx3)} accuracy", True
+    if pid == 43:
+        return f"{elem(param)} element: {_fmt_signed(mn1, mx1)}% damage", True
+    if pid == 44:
+        if (mn1 == 0 and mx1 == 0) or (mn2 == 0 and mx2 == 0):
+            return f"{elem(param)} element: {_fmt_signed(mn3, mx3)} accuracy", True
+        dmg = _fmt_pair(mn1, mx1, mn2, mx2)
+        if mn3 == 0 and mx3 == 0:
+            return f"{dmg} to damage of {elem(param)} elements", True
+        return f"{dmg} to damage of {elem(param)} elements, {_fmt_signed(mn3, mx3)} accuracy", True
+    if pid == 45:
+        val = _fmt_pair(mn1, mx1, mn2, mx2)
+        if mn3 >= 100 and mx3 >= 100:
+            return f"{_cap_first(action(param))} {val}", True
+        return f"{_cap_first(action(param))} {val}, chance: {_fmt_unsigned(mn3, mx3)}%", True
+    if pid == 46:
+        pct = _fmt_signed(mn1, mx1)
+        if mn3 == 0 and mx3 == 0:
+            return f"{_cap_first(action(param))} {pct}%", True
+        return f"{_cap_first(action(param))} {pct}%, {_fmt_signed(mn3, mx3)} accuracy", True
+    if pid == 47:
+        val = _fmt_pair(mn1, mx1, mn2, mx2)
+        if mn3 == 0 and mx3 == 0:
+            return f"{_cap_first(action(param))} {val}", True
+        return f"{_cap_first(action(param))} {val}, {_fmt_signed(mn3, mx3)} accuracy", True
+    if pid == 48:
+        tiers = ("Fast", "Faster", "Fastest")
+        idx = max(0, min(2, mn1 - 1))
+        return f"{tiers[idx]} casting speed", True
+    if pid == 49:
+        return f"{_fmt_signed(mn1, mx1)}% to all attributes", True
+    if pid == 50:
+        return f"{_fmt_signed(mn1, mx1)}% to {attr(param)}", True
+    if pid == 51:
+        return f"{_fmt_signed(mn1, mx1)} to life regeneration", True
+    if pid == 52:
+        return f"{_fmt_signed(mn1, mx1)} to mana regeneration", True
+    if pid == 53:
+        return f"{_fmt_signed(mn1, mx1)}% to life regeneration", True
+    if pid == 54:
+        return f"{_fmt_signed(mn1, mx1)}% to mana regeneration", True
+    if pid == 55:
+        return f"{_fmt_pair(mn1, mx1, mn2, mx2)} to experience gained", True
+    if pid == 56:
+        return f"{_fmt_signed(mn1, mx1)}% to experience gained", True
+    if pid == 57:
+        return f"{_fmt_signed(mn1, mx1)} to melee damage resistance", True
+    if pid == 58:
+        return f"{_fmt_signed(mn1, mx1)} to arrow damage resistance", True
+    if pid == 59:
+        return f"{_fmt_signed(mn1, mx1)}% to health of summoned minions", True
+    if pid == 60:
+        return f"{_fmt_signed(mn1, mx1)}% to damage of summoned minions", True
+    if pid == 61:
+        return f"{_fmt_signed(mn1, mx1)}% to armor of summoned minions", True
+    if pid == 62:
+        return f"{_fmt_signed(mn3, mx3)} to accuracy of summoned minions", True
+    if pid == 63:
+        return f"{_fmt_signed(mn1, mx1)} to health of summoned minions", True
+    if pid == 64:
+        return f"{_fmt_pair(mn1, mx1, mn2, mx2)} to damage of summoned minions", True
+    if pid == 65:
+        return f"{_fmt_signed(mn1, mx1)} to armor of summoned minions", True
+    if pid == 66:
+        return f"{_fmt_signed(mn3, mx3)} to block rating", True
+    if pid == 67:
+        return f"{_fmt_signed(mn3, mx3)}% crit chance", True
+    if pid == 68:
+        return f"{_fmt_signed(mn1, mx1)}% crit damage", True
+    if pid == 69:
+        return f"{_fmt_signed(mn1, mx1)}% to crit damage, {_fmt_signed(mn3, mx3)}% crit chance", True
+    if pid == 70:
+        return f"{_fmt_pair(mn1, mx1, mn2, mx2)} to crit damage", True
+    if pid == 71:
+        return f"{_fmt_pair(mn1, mx1, mn2, mx2)} damage to {mclass(param)}", True
+    if pid == 72:
+        return f"{_fmt_signed(mn1, mx1)}% weapon damage to {mclass(param)}", True
+    if pid == 73:
+        return f"{_fmt_signed(mn3, mx3)} accuracy against {mclass(param)}", True
+    if pid == 74:
+        return f"{_fmt_signed(mn1, mx1)} armor against {mclass(param)}", True
+    if pid == 75:
+        return f"{_fmt_signed(mn1, mx1)}% armor against {mclass(param)}", True
+    if pid == 76:
+        return f"{_fmt_signed(mn1, mx1)} damage taken from {mclass(param)}", True
+    if pid == 77:
+        return f"Hit points: {_fmt_signed(mn1, mx1)}%", True
+    if pid == 78:
+        return f"Mana: {_fmt_signed(mn1, mx1)}%", True
+    if pid == 79:
+        return f"{_fmt_signed(mn1, mx1)}% to {wtype(param)} dmg", True
+    if pid == 80:
+        return f"{_fmt_signed(mn1, mx1)} to {elem(param)} resistance", True
+    if pid == 81:
+        return f"{_fmt_signed(mn1, mx1)}% thorns damage", True
+    if pid == 82:
+        return f"{_fmt_signed(mn1, mx1)} to stun threshold", True
+    if pid == 83:
+        # ItemStruct._iReqLvl (+0x25) override (AffixEffect[83].fn == NULL, shown in tooltip required line)
+        return f"Required level: {_fmt_unsigned(mn1, mx1)}", True
+    if pid == 84:
+        # ItemStruct._iSocketCount (+0xF2) guaranteed sockets (AffixEffect[84].fn == NULL)
+        return f"Sockets: {_fmt_unsigned(mn1, mx1)}", True
+
+    # CLVL-scaling powers (PIDs 85..112)
+    clvl_specs: dict[int, tuple[str, bool]] = {
+        85: ("AC: ", False),
+        86: ("Accuracy: ", False),
+        87: ("Damage: ", False),
+        88: ("Weapon Damage: ", True),
+        89: ("DFE: ", False),
+        90: ("Resist all: ", False),
+        91: ("All Attributes: ", False),
+        92: ("Life: ", False),
+        93: ("Mana: ", False),
+        94: ("Resist Melee damage: ", False),
+        95: ("Resist Arrow damage: ", False),
+        96: ("Stun threshold: ", False),
+        97: ("Gold found: ", True),
+        98: ("Experience gained: ", True),
+        99: ("Spell power: ", True),
+        100: (f"{elem(param)} Resist: ", False),
+        101: (f"{attr(param)}: ", False),
+        102: (f"{spell(param)} level: ", False),
+        103: (f"{elem(param)} Damage: ", True),
+        104: (f"{spell(param)} damage: ", True),
+        105: ("Crit chance: ", True),
+        106: ("Crit damage: ", True),
+        107: ("Minion damage: ", False),
+        108: ("Minion damage: ", True),
+        109: ("Minion Accuracy: ", False),
+        110: ("Minion AC: ", False),
+        111: ("Minion Health: ", False),
+        112: ("Minion Health: ", True),
+    }
+    if pid in clvl_specs:
+        lbl, is_pct = clvl_specs[pid]
+        return _fmt_clvl(lbl, is_pct, mn1, mx1, mn2, mx2), True
+
+    return f"Power #{pid} ({_fmt_signed(mn1, mx1)})", False
+
+
 def export_all(exe_path: str | Path, mor_path: str | Path | None = None) -> None:
     t0 = time.time()
     exe_file = Path(exe_path)
@@ -744,6 +1176,29 @@ def export_all(exe_path: str | Path, mor_path: str | Path | None = None) -> None
     for sig_id in range(2504, 2509):
         assert items[sig_id]["iType"] == 12 and items[sig_id]["iMiscId"] == 0x19, f"Sigil {sig_id} mismatch"
 
+    # Preload lookup tables needed by Unique/Set affix formatters and Gems/Classes
+    elem_names = [pe.read_cstr(pe.read_u32(VA_ELEMENT_NAMES + k * 4), 32) for k in range(8)]
+    mclass_names = [pe.read_cstr(pe.read_u32(VA_MONSTER_CLASS_NAMES + k * 4), 32) for k in range(4)]
+    wtype_names = [pe.read_cstr(pe.read_u32(VA_WEAPON_TYPE_NAMES + k * 4), 32) for k in range(7)]
+    attr_names = [pe.read_cstr(pe.read_u32(VA_ATTR_NAMES + k * 4), 32) for k in range(4)]
+
+    spells: list[dict[str, object]] = []
+    spell_name_map: dict[int, str] = {}
+    for sp_id in range(1, SPELL_COUNT):
+        raw = pe.read_va(VA_SPELL_DATA + sp_id * SPELL_STRIDE, SPELL_STRIDE)
+        sp_name = pe.read_cstr(struct.unpack_from("<I", raw, 0x06)[0], 64)
+        book_id = struct.unpack_from("<i", raw, 0x0E)[0]
+        subclass_mask = struct.unpack_from("<I", raw, 0x23)[0]
+        spell_name_map[sp_id] = sp_name
+        spells.append(
+            {
+                "id": sp_id,
+                "name": sp_name,
+                "bookId": book_id,
+                "subclassMask": subclass_mask,
+            }
+        )
+
     # 2. uniques.json (UniqueList + SetList)
     u_base = pe.read_u32(VA_UNIQUE_LIST_PTR)
     u_count = pe.read_u32(VA_UNIQUE_LIST_COUNT)
@@ -751,6 +1206,9 @@ def export_all(exe_path: str | Path, mor_path: str | Path | None = None) -> None
     uniques: list[dict[str, object]] = []
     uid_matched_true = 0
     set_piece_count = 0
+    affix_slots_total = 0
+    affix_slots_known = 0
+    affix_lines_total = 0
 
     for u_idx in range(u_count):
         o = u_idx * UNIQUE_STRIDE
@@ -775,35 +1233,101 @@ def export_all(exe_path: str | Path, mor_path: str | Path | None = None) -> None
         elif uid_matched:
             uid_matched_true += 1
 
-        uniques.append(
-            {
-                "uIdx": u_idx,
-                "name": name,
-                "baseIdx": base_idx,
-                "uUid": u_uid,
-                "setId": set_id,
-                "minLvl": min_lvl,
-                "numAffixes": num_affixes,
-                "value": value,
-                "cursOverride": curs_override,
-                "w": w,
-                "h": h,
-                "uidMatched": uid_matched,
-            }
-        )
+        affixes: list[str] = []
+        slot_count = max(0, min(num_affixes, UNIQUE_MAX_AFFIXES))
+        for k in range(slot_count):
+            pid, param, mn1, mx1, mn2, mx2, mn3, mx3 = struct.unpack_from(
+                "<BHhhhhhh", u_blob, o + UNIQUE_AFFIX_OFFSET + k * AFFIX_SPEC_STRIDE
+            )
+            line, known = format_affix_spec(
+                pid,
+                param,
+                mn1,
+                mx1,
+                mn2,
+                mx2,
+                mn3,
+                mx3,
+                elem_names=elem_names,
+                mclass_names=mclass_names,
+                wtype_names=wtype_names,
+                attr_names=attr_names,
+                spell_names=spell_name_map,
+            )
+            affix_slots_total += 1
+            if known:
+                affix_slots_known += 1
+            if line:
+                affixes.append(line)
+                affix_lines_total += 1
+
+        entry: dict[str, object] = {
+            "uIdx": u_idx,
+            "name": name,
+            "baseIdx": base_idx,
+            "uUid": u_uid,
+            "setId": set_id,
+            "minLvl": min_lvl,
+            "numAffixes": num_affixes,
+            "value": value,
+            "cursOverride": curs_override,
+            "w": w,
+            "h": h,
+            "uidMatched": uid_matched,
+        }
+        if affixes:
+            entry["affixes"] = affixes
+        uniques.append(entry)
 
     set_count = pe.read_u32(VA_SET_COUNT)
     set_blob = pe.read_va(VA_SET_LIST, set_count * SET_STRIDE)
     sets: list[dict[str, object]] = []
+    set_bonus_slots_total = 0
+    set_bonus_slots_known = 0
+    set_bonus_tiers_total = 0
     for s_idx in range(set_count):
         o = s_idx * SET_STRIDE
         s_name = pe.read_cstr(struct.unpack_from("<I", set_blob, o + 0x00)[0], 96)
         n_pieces = struct.unpack_from("<i", set_blob, o + 0x04)[0]
         piece_uids = list(struct.unpack_from(f"<{n_pieces}i", set_blob, o + 0x08)) if n_pieces > 0 else []
-        sets.append({"setId": s_idx, "name": s_name, "pieceUIds": piece_uids})
+
+        n_bonuses = max(0, min(struct.unpack_from("<i", set_blob, o + SET_BONUS_COUNT_OFFSET)[0], SET_MAX_BONUSES))
+        tiers_by_pieces: dict[int, list[str]] = {}
+        for bi in range(n_bonuses):
+            bo = o + SET_BONUSES_OFFSET + bi * SET_BONUS_STRIDE
+            req_pieces = struct.unpack_from("<i", set_blob, bo)[0]
+            if req_pieces <= 0:
+                continue
+            pid, param, mn1, mx1, mn2, mx2, mn3, mx3 = struct.unpack_from("<BHhhhhhh", set_blob, bo + 4)
+            line, known = format_affix_spec(
+                pid,
+                param,
+                mn1,
+                mx1,
+                mn2,
+                mx2,
+                mn3,
+                mx3,
+                elem_names=elem_names,
+                mclass_names=mclass_names,
+                wtype_names=wtype_names,
+                attr_names=attr_names,
+                spell_names=spell_name_map,
+            )
+            set_bonus_slots_total += 1
+            if known:
+                set_bonus_slots_known += 1
+            if line:
+                tiers_by_pieces.setdefault(req_pieces, []).append(line)
+
+        bonuses = [{"pieces": p, "lines": tiers_by_pieces[p]} for p in sorted(tiers_by_pieces)]
+        set_bonus_tiers_total += len(bonuses)
+        set_entry: dict[str, object] = {"setId": s_idx, "name": s_name, "pieceUIds": piece_uids}
+        if bonuses:
+            set_entry["bonuses"] = bonuses
+        sets.append(set_entry)
 
     # 3. gems.json
-    elem_names = [pe.read_cstr(pe.read_u32(VA_ELEMENT_NAMES + k * 4), 32) for k in range(8)]
     gem_blob = pe.read_va(VA_GEM_TABLE, GEM_COUNT * GEM_STRIDE)
     gems: list[dict[str, object]] = []
     for k in range(GEM_COUNT):
@@ -893,21 +1417,6 @@ def export_all(exe_path: str | Path, mor_path: str | Path | None = None) -> None
             }
         )
 
-    spells: list[dict[str, object]] = []
-    for sp_id in range(1, SPELL_COUNT):
-        raw = pe.read_va(VA_SPELL_DATA + sp_id * SPELL_STRIDE, SPELL_STRIDE)
-        sp_name = pe.read_cstr(struct.unpack_from("<I", raw, 0x06)[0], 64)
-        book_id = struct.unpack_from("<i", raw, 0x0E)[0]
-        subclass_mask = struct.unpack_from("<I", raw, 0x23)[0]
-        spells.append(
-            {
-                "id": sp_id,
-                "name": sp_name,
-                "bookId": book_id,
-                "subclassMask": subclass_mask,
-            }
-        )
-
     classes_payload = {
         "classes": classes,
         "subclasses": subclasses,
@@ -937,7 +1446,11 @@ def export_all(exe_path: str | Path, mor_path: str | Path | None = None) -> None
     print(f"\nVerification Summary:")
     print(f"  CEL dims     : TH2objcurs={n_th2} frames (idx {CEL_TH2_START_IDX}..{CEL_TH2_START_IDX+n_th2-1}), TH3objcurs={n_th3} frames (idx {CEL_TH3_START_IDX}..{CEL_TH3_START_IDX+n_th3-1}), missing cursors={len(missing_dim_cursors)} {sorted(missing_dim_cursors)[:10]}")
     print(f"  items.json   : {len(items)} items (id=0={items[0]['name']!r} {items[0]['w']}x{items[0]['h']}, id=36={items[36]['name']!r} iUid={items[36]['iUid']} {items[36]['w']}x{items[36]['h']}, id=56={items[56]['name']!r} {items[56]['w']}x{items[56]['h']}, id=110={items[110]['name']!r} {items[110]['w']}x{items[110]['h']})")
+    total_slots = affix_slots_total + set_bonus_slots_total
+    total_known = affix_slots_known + set_bonus_slots_known
+    cov_pct = (100.0 * total_known / total_slots) if total_slots else 100.0
     print(f"  uniques.json : {len(uniques)} total entries ({uid_matched_true} uidMatched True Uniques, {set_piece_count} Set items, {len(sets)} Sets)")
+    print(f"                 affixes={affix_lines_total} lines across {affix_slots_total} slots, setBonuses={set_bonus_tiers_total} tiers across {set_bonus_slots_total} slots, coverage={total_known}/{total_slots} ({cov_pct:.2f}%)")
     print(f"  gems.json    : {len(gems)} gems (12 families x 10 grades; sample: {gems[0]['name']} -> W={gems[0]['weaponText']!r} | A={gems[0]['armorText']!r})")
     print(f"  classes.json : {len(classes)} classes, {len(subclasses)} subclasses, expNormal={len(exp_normal)}, expClassic={len(exp_classic)}, gameModes={len(game_modes)}, spells={len(spells)}")
 

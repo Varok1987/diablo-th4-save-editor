@@ -45,6 +45,11 @@ export interface ItemDataEntry {
   readonly usable?: boolean;
 }
 
+export interface SetBonusTier {
+  readonly pieces: number;
+  readonly lines: readonly string[];
+}
+
 export interface UniqueEntry {
   /** Index in TH4 `UniqueList` (0..4925) written to `PkItem.iUniqueId` */
   readonly uIdx: number;
@@ -64,12 +69,16 @@ export interface UniqueEntry {
   /** Inventory grid height in cells (>= 1) */
   readonly h: number;
   readonly uidMatched: boolean;
+  /** Human-readable TH4 unique affix tooltip lines */
+  readonly affixes?: readonly string[];
 }
 
 export interface SetEntry {
   readonly setId: number;
   readonly name: string;
   readonly pieceUIds: readonly number[];
+  /** Set piece-count bonus tiers (e.g., 2 pieces, 3 pieces, Full Set) */
+  readonly bonuses?: readonly SetBonusTier[];
 }
 
 export interface GemEntry {
@@ -151,12 +160,48 @@ export interface ClassData {
   readonly masteryNames?: readonly string[];
 }
 
+export interface SynergyEntry {
+  readonly id: number;
+  readonly name: string;
+  readonly description: string;
+  readonly classId?: number;
+  readonly subclassIds?: readonly number[];
+  readonly statNote?: string;
+}
+
+export interface GcTraitEntry {
+  readonly bit: number;
+  readonly maskHex: string;
+  readonly name: string;
+  readonly description: string;
+  readonly statNote?: string;
+}
+
+export interface PerkEntry {
+  readonly id: number;
+  readonly name: string;
+  readonly description: string;
+  readonly maxRank: number;
+  readonly category?: string;
+  readonly subclassMask?: number;
+}
+
+export interface BuildCatalogData {
+  readonly version?: string;
+  /** Bit offset mapping `SpellEntry.id` -> `HeroData.memSpells` bit (`-1` => `1n << BigInt(id - 1)`) */
+  readonly memSpellBitOffset: number;
+  readonly synergies: readonly SynergyEntry[];
+  readonly gcTraits: readonly GcTraitEntry[];
+  readonly perks: readonly PerkEntry[];
+}
+
 export interface GameCatalogs {
   readonly items: readonly ItemDataEntry[];
   readonly uniques: readonly UniqueEntry[];
   readonly sets: readonly SetEntry[];
   readonly gems: readonly GemEntry[];
   readonly classData: ClassData;
+  readonly builds: BuildCatalogData | null;
   /** O(1) lookup by `ItemDataEntry.id` */
   readonly itemById: ReadonlyMap<number, ItemDataEntry>;
   /** O(1) lookup by `UniqueEntry.uIdx` */
@@ -169,4 +214,10 @@ export interface GameCatalogs {
   readonly subclassByKey: ReadonlyMap<string, SubclassEntry>;
   /** O(1) lookup by composite subclass ID `0..30` */
   readonly subclassById: ReadonlyMap<number, SubclassEntry>;
+  /** O(1) lookup by `SynergyEntry.id` */
+  readonly synergyById: ReadonlyMap<number, SynergyEntry>;
+  /** O(1) lookup by `GcTraitEntry.bit` (`0..63`) */
+  readonly gcTraitByBit: ReadonlyMap<number, GcTraitEntry>;
+  /** O(1) lookup by `PerkEntry.id` (`0..799`) */
+  readonly perkById: ReadonlyMap<number, PerkEntry>;
 }

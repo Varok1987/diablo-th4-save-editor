@@ -295,6 +295,23 @@ export function DiabloTooltip({ item, catalogs, className = '' }: DiabloTooltipP
         </>
       )}
 
+      {/* Unique / Set Affix Lines */}
+      {info.affixLines.length > 0 && (
+        <>
+          <hr className="gold-divider my-2" />
+          <div className="space-y-0.5">
+            {info.affixLines.map((line, idx) => (
+              <div
+                key={idx}
+                className="diablo-tooltip-stat text-xs leading-snug text-[#78a6ff]"
+              >
+                {line}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
       {/* Standalone Gem Bonuses */}
       {info.isGem && (info.gemBonusWeapon || info.gemBonusArmor) && (
         <>
@@ -384,6 +401,38 @@ export function DiabloTooltip({ item, catalogs, className = '' }: DiabloTooltipP
                 );
               })}
             </div>
+          </div>
+        </>
+      )}
+
+      {/* Set Piece-Count Bonuses */}
+      {info.setBonuses && info.setBonuses.length > 0 && (
+        <>
+          <hr className="gold-divider my-2" />
+          <div className="space-y-1.5 text-left">
+            <div className="text-center font-display text-[10px] font-semibold tracking-widest text-rarity-set uppercase">
+              Set Bonuses
+            </div>
+            {info.setBonuses.map((tier) => (
+              <div
+                key={tier.pieces}
+                className="rounded border border-rarity-set/25 bg-rarity-set/5 px-2 py-1"
+              >
+                <div className="font-mono text-[10px] font-semibold text-rarity-set">
+                  ({tier.pieces}) Set:
+                </div>
+                <div className="mt-0.5 space-y-0.5">
+                  {tier.lines.map((line, lineIdx) => (
+                    <div
+                      key={lineIdx}
+                      className="diablo-tooltip-stat text-[11px] leading-snug text-rarity-set/95"
+                    >
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         </>
       )}

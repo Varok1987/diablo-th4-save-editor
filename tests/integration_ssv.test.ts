@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  autoSortSaveContainer,
   buildCatalogIndex,
   cloneHero,
   cloneItemAtRef,
@@ -19,13 +20,16 @@ import {
   getItemAtRef,
   getItemFootprintInGrid,
   getItemGridSize,
+  isEmptyPkItem,
   loadCatalogs,
   loadSaveArchive,
   moveItemInGridContainer,
   pkItemToBytes,
+  placeDraggedItemInContainer,
   setItemSockets,
   spawnItemIntoSave,
   syncGoldPiles,
+  transferItemBetweenContainers,
   updateItemAtRef,
   validateHero,
 } from '@/engine';
@@ -56,8 +60,12 @@ describe('End-to-end TH4 .ssv Save Engine integration', () => {
       const url = typeof input === 'string' ? input : input.toString();
       requestedUrls.push(url);
       const fileName = url.split('/').pop()!;
-      const body = readFileSync(resolve(DATA_DIR, fileName), 'utf-8');
-      return new Response(body, { status: 200 });
+      try {
+        const body = readFileSync(resolve(DATA_DIR, fileName), 'utf-8');
+        return new Response(body, { status: 200 });
+      } catch {
+        return new Response('Not Found', { status: 404 });
+      }
     };
 
     const loaded = await loadCatalogs(undefined, mockFetch);
@@ -66,6 +74,7 @@ describe('End-to-end TH4 .ssv Save Engine integration', () => {
       './data/uniques.json',
       './data/gems.json',
       './data/classes.json',
+      './data/builds.json',
     ]);
     expect(loaded.items).toHaveLength(2895);
   });
@@ -357,5 +366,245 @@ describe('End-to-end TH4 .ssv Save Engine integration', () => {
     for (const [name, origBytes] of Object.entries(initialSave.preserveRawStreams)) {
       expect(reloaded.rawStreams[name]).toEqual(origBytes);
     }
+  });
+
+  it('populates affixLines & setBonuses in describeItem() from enriched catalog metadata', () => {
+    const baseUnique = catalogs.uniques.find((u) => u.setId === -1 && u.uidMatched)!;
+    const baseSetUnique = catalogs.uniques.find((u) => u.setId >= 0)!;
+    const baseSet = catalogs.setById.get(baseSetUnique.setId)!;
+
+    const enrichedCatalogs = buildCatalogIndex({
+      items: [...catalogs.items],
+      uniques: {
+        uniques: [
+          { ...baseUnique, affixes: ['+175% Enhanced Damage', '+25 to Strength', 'Indestructible'] },
+          { ...baseSetUnique, affixes: ['+20 to All Resistance', '+1 to All Spells'] },
+        ],
+        sets: [
+          {
+            ...baseSet,
+            bonuses: [
+              { pieces: 2, lines: ['+50 to Hit Points'] },
+              { pieces: 4, lines: ['+15% Chance of Critical Hit', '+30% All Resistance'] },
+            ],
+          },
+        ],
+      },
+      gems: [...catalogs.gems],
+      classes: catalogs.classData,
+    });
+
+    const uItem = createUniqueOrSetPkItem(baseUnique, catalogs.itemById.get(baseUnique.baseIdx));
+    const uDesc = describeItem(uItem, enrichedCatalogs);
+    expect(uDesc.affixLines).toEqual(['+175% Enhanced Damage', '+25 to Strength', 'Indestructible']);
+    expect(uDesc.setBonuses).toBeUndefined();
+
+    const sItem = createUniqueOrSetPkItem(
+      baseSetUnique,
+      catalogs.itemById.get(baseSetUnique.baseIdx),
+    );
+    const sDesc = describeItem(sItem, enrichedCatalogs);
+    expect(sDesc.affixLines).toEqual(['+20 to All Resistance', '+1 to All Spells']);
+    expect(sDesc.setBonuses).toEqual([
+      { pieces: 2, lines: ['+50 to Hit Points'] },
+      { pieces: 4, lines: ['+15% Chance of Critical Hit', '+30% All Resistance'] },
+    ]);
+
+    expect(describeItem(createEmptyPkItem(), enrichedCatalogs).affixLines).toEqual([]);
+  });
+
+  it('autoSortSaveContainer repacks mixed 2x4, 2x3, 1x3, 2x1, 1x1 items cleanly and survives .ssv round-trip', () => {
+    let save = loadSaveArchive(fixtureBytes, 'th4sp_0.ssv');
+
+    // Add a 2x4 Unique weapon into the fixture backpack (which already has 2x3, 1x3, 2x1, and 1x1 items)
+    const unique2x4 = catalogs.uniques.find(
+      (u) => u.uidMatched && u.setId === -1 && u.w === 2 && u.h === 4,
+    )!;
+    expect(unique2x4).toBeDefined();
+    const spawnRes = spawnItemIntoSave(
+      save,
+      'invList',
+      createUniqueOrSetPkItem(unique2x4, catalogs.itemById.get(unique2x4.baseIdx)),
+      catalogs,
+    );
+    expect(spawnRes.placed).toBe(true);
+    save = spawnRes.save;
+
+    const countBefore = save.hero.numInv;
+    const itemHashesBefore = save.hero.invList
+      .slice(0, countBefore)
+      .map((it) => Array.from(pkItemToBytes(it)).join(','))
+      .sort();
+
+    const sortRes = autoSortSaveContainer(save, 'invList', catalogs);
+    expect(sortRes.sorted).toBe(true);
+    save = sortRes.save;
+
+    // Zero items lost, first item is the 2x4 Unique packed at top-left (col=0, row=0)
+    expect(save.hero.numInv).toBe(countBefore);
+    const itemHashesAfter = save.hero.invList
+      .slice(0, save.hero.numInv)
+      .map((it) => Array.from(pkItemToBytes(it)).join(','))
+      .sort();
+    expect(itemHashesAfter).toEqual(itemHashesBefore);
+
+    const firstSize = getItemGridSize(save.hero.invList[0]!, catalogs);
+    expect(firstSize).toEqual({ w: 2, h: 4 });
+    expect(getItemFootprintInGrid(save.hero.invGrid, 10, 7, 1)).toMatchObject({
+      col: 0,
+      row: 0,
+      w: 2,
+      h: 4,
+      anchorCol: 0,
+      anchorRow: 3,
+      hasValidAnchor: true,
+    });
+
+    // Full .ssv export -> reload preserves sorted inventory & every bottom-left +id anchor
+    const exported = exportSaveArchive(save, { stripSpSession: true, catalogs });
+    const reloaded = loadSaveArchive(exported.bytes, exported.fileName);
+    expect(reloaded.hero.numInv).toBe(countBefore);
+    expect(reloaded.hero.invGrid).toEqual(save.hero.invGrid);
+    for (let i = 0; i < reloaded.hero.numInv; i++) {
+      expect(getItemFootprintInGrid(reloaded.hero.invGrid, 10, 7, i + 1)?.hasValidAnchor).toBe(
+        true,
+      );
+    }
+  });
+
+  it('transferItemBetweenContainers transfers across Backpack -> Shared Stash Tab 3 -> Personal Stash -> Backpack and rolls back when full', () => {
+    let save = loadSaveArchive(fixtureBytes, 'th4sp_0.ssv');
+    expect(save.hero.gold).toBe(225);
+
+    // InvList[1] in th4sp_0.ssv is the 225 Gold pile
+    const goldIndex = save.hero.invList
+      .slice(0, save.hero.numInv)
+      .findIndex((it) => it.wIndx === 0);
+    expect(goldIndex).toBeGreaterThanOrEqual(0);
+    const goldBytes = pkItemToBytes(save.hero.invList[goldIndex]!);
+
+    // 1. Backpack -> Shared Stash Page 3 (index 2): hero.gold drops to 0
+    const t1 = transferItemBetweenContainers(
+      save,
+      { container: 'invList', index: goldIndex },
+      'sharedStash',
+      catalogs,
+      2,
+    );
+    expect(t1.transferred).toBe(true);
+    expect(t1.ref).toEqual({ container: 'sharedStash', index: 0, stashPage: 2 });
+    expect(t1.save.hero.gold).toBe(0);
+    expect(pkItemToBytes(getItemAtRef(t1.save, t1.ref!)!)).toEqual(goldBytes);
+    save = t1.save;
+
+    // 2. Shared Stash Page 3 -> Personal Stash
+    const t2 = transferItemBetweenContainers(save, t1.ref!, 'personalStash', catalogs);
+    expect(t2.transferred).toBe(true);
+    expect(t2.ref).toEqual({ container: 'personalStash', index: 0 });
+    expect(t2.save.sharedStash!.pages[2]!.items).toHaveLength(0);
+    expect(t2.save.personalStash!.items).toHaveLength(1);
+    save = t2.save;
+
+    // 3. Personal Stash -> Backpack: hero.gold returns to 225
+    const t3 = transferItemBetweenContainers(save, t2.ref!, 'invList', catalogs);
+    expect(t3.transferred).toBe(true);
+    expect(t3.save.personalStash!.items).toHaveLength(0);
+    expect(t3.save.hero.gold).toBe(225);
+    save = t3.save;
+
+    // 4. Same-container no-op guard
+    const noop = transferItemBetweenContainers(save, t3.ref!, 'invList', catalogs);
+    expect(noop.transferred).toBe(false);
+
+    // 5. Rollback when destination is completely full
+    const fullPersonal = {
+      ...save,
+      personalStash: {
+        ...save.personalStash!,
+        grid: new Array<number>(50).fill(1),
+      },
+    };
+    const blocked = transferItemBetweenContainers(fullPersonal, t3.ref!, 'personalStash', catalogs);
+    expect(blocked.transferred).toBe(false);
+    expect(blocked.error).toBeDefined();
+    expect(blocked.save).toBe(fullPersonal); // atomic: original save reference returned untouched
+    expect(blocked.save.hero.gold).toBe(225);
+  });
+
+  it('placeDraggedItemInContainer handles same-grid drag and cross-container drag from Paperdoll & Stash to exact (col, row)', () => {
+    let save = loadSaveArchive(fixtureBytes, 'th4sp_0.ssv');
+
+    // 1. Cross-container drag from Paperdoll Left Hand (invBody[4], Light Dagger 1x3) -> Backpack exact (col=8, row=2)
+    const daggerBytes = pkItemToBytes(save.hero.invBody[4]!);
+    const daggerSize = getItemGridSize(save.hero.invBody[4]!, catalogs);
+    expect(daggerSize).toEqual({ w: 1, h: 3 });
+
+    const d1 = placeDraggedItemInContainer(
+      save,
+      { container: 'invBody', index: 4 },
+      'invList',
+      8,
+      2,
+      catalogs,
+    );
+    expect(d1.moved).toBe(true);
+    expect(d1.ref?.container).toBe('invList');
+    expect(isEmptyPkItem(d1.save.hero.invBody[4]!)).toBe(true);
+    expect(pkItemToBytes(getItemAtRef(d1.save, d1.ref!)!)).toEqual(daggerBytes);
+    expect(getItemFootprintInGrid(d1.save.hero.invGrid, 10, 7, d1.ref!.index + 1)).toMatchObject({
+      col: 8,
+      row: 2,
+      w: 1,
+      h: 3,
+      anchorCol: 8,
+      anchorRow: 4,
+      hasValidAnchor: true,
+    });
+    save = d1.save;
+
+    // 2. Same-grid drag overlapping its own cells: (8, 2) -> (8, 1)
+    const d2 = placeDraggedItemInContainer(save, d1.ref!, 'invList', 8, 1, catalogs);
+    expect(d2.moved).toBe(true);
+    expect(d2.ref).toEqual(d1.ref);
+    expect(getItemFootprintInGrid(d2.save.hero.invGrid, 10, 7, d2.ref!.index + 1)).toMatchObject({
+      col: 8,
+      row: 1,
+      w: 1,
+      h: 3,
+      anchorCol: 8,
+      anchorRow: 3,
+      hasValidAnchor: true,
+    });
+    save = d2.save;
+
+    // 3. Cross-container drag from Backpack -> Shared Stash Tab 1 exact (col=5, row=6) -> Personal Stash exact (col=0, row=1)
+    const d3 = placeDraggedItemInContainer(save, d2.ref!, 'sharedStash', 5, 6, catalogs, 0);
+    expect(d3.moved).toBe(true);
+    expect(d3.ref).toEqual({ container: 'sharedStash', index: 0, stashPage: 0 });
+    expect(
+      getItemFootprintInGrid(d3.save.sharedStash!.pages[0]!.grid, 10, 13, 1),
+    ).toMatchObject({ col: 5, row: 6, w: 1, h: 3, anchorCol: 5, anchorRow: 8, hasValidAnchor: true });
+    save = d3.save;
+
+    const d4 = placeDraggedItemInContainer(save, d3.ref!, 'personalStash', 0, 1, catalogs);
+    expect(d4.moved).toBe(true);
+    expect(d4.ref).toEqual({ container: 'personalStash', index: 0 });
+    expect(d4.save.sharedStash!.pages[0]!.items).toHaveLength(0);
+    expect(getItemFootprintInGrid(d4.save.personalStash!.grid, 10, 5, 1)).toMatchObject({
+      col: 0,
+      row: 1,
+      w: 1,
+      h: 3,
+      anchorCol: 0,
+      anchorRow: 3,
+      hasValidAnchor: true,
+    });
+    save = d4.save;
+
+    // 4. Blocked drop onto occupied cell in Backpack rolls back atomically (cell (0,0) has Sash)
+    const blocked = placeDraggedItemInContainer(save, d4.ref!, 'invList', 0, 0, catalogs);
+    expect(blocked.moved).toBe(false);
+    expect(blocked.save).toBe(save);
+    expect(blocked.save.personalStash!.items).toHaveLength(1);
   });
 });

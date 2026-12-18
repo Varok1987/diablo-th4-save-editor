@@ -12,16 +12,20 @@
  */
 
 import type {
+  BuildCatalogData,
   ClassData,
   ClassEntry,
   GameCatalogs,
   GameModeEntry,
+  GcTraitEntry,
   GemEntry,
   ItemDataEntry,
+  PerkEntry,
   SetEntry,
   SpellEntry,
   StatTuple,
   SubclassEntry,
+  SynergyEntry,
   UniqueEntry,
 } from '../types/catalog';
 import type { HeroData, PkItem } from '../types/save';
@@ -33,6 +37,7 @@ export interface RawCatalogPayloads {
   readonly uniques: UniqueEntry[] | { uniques: UniqueEntry[]; sets?: SetEntry[] };
   readonly gems: GemEntry[] | { gems: GemEntry[] };
   readonly classes: ClassData | Record<string, unknown>;
+  readonly builds?: BuildCatalogData | Record<string, unknown> | null;
 }
 
 /** Build the composite subclass lookup key `${classId}:${sub1}:${sub2}`. */
@@ -144,6 +149,68 @@ function normalizeClassData(raw: ClassData | Record<string, unknown>): ClassData
   };
 }
 
+function normalizeBuildCatalog(
+  raw: BuildCatalogData | Record<string, unknown> | null | undefined,
+): BuildCatalogData | null {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+
+  const rawSynergies = Array.isArray(obj.synergies) ? obj.synergies : [];
+  const synergies: SynergyEntry[] = rawSynergies.map((entry) => {
+    const s = entry as Record<string, unknown>;
+    return {
+      id: Number(s.id) || 0,
+      name: String(s.name ?? ''),
+      description: String(s.description ?? ''),
+      classId: typeof s.classId === 'number' ? s.classId : undefined,
+      subclassIds: Array.isArray(s.subclassIds)
+        ? s.subclassIds.map((x) => Number(x))
+        : undefined,
+      statNote: typeof s.statNote === 'string' ? s.statNote : undefined,
+    };
+  });
+
+  const rawTraits = Array.isArray(obj.gcTraits) ? obj.gcTraits : [];
+  const gcTraits: GcTraitEntry[] = rawTraits.map((entry) => {
+    const t = entry as Record<string, unknown>;
+    const bit = Number(t.bit) || 0;
+    const maskHex =
+      typeof t.maskHex === 'string'
+        ? t.maskHex
+        : `0x${(1n << BigInt(Math.max(0, Math.min(63, bit)))).toString(16)}`;
+    return {
+      bit,
+      maskHex,
+      name: String(t.name ?? ''),
+      description: String(t.description ?? ''),
+      statNote: typeof t.statNote === 'string' ? t.statNote : undefined,
+    };
+  });
+
+  const rawPerks = Array.isArray(obj.perks) ? obj.perks : [];
+  const perks: PerkEntry[] = rawPerks.map((entry) => {
+    const p = entry as Record<string, unknown>;
+    return {
+      id: Number(p.id) || 0,
+      name: String(p.name ?? ''),
+      description: String(p.description ?? ''),
+      maxRank: typeof p.maxRank === 'number' ? p.maxRank : 1,
+      category: typeof p.category === 'string' ? p.category : undefined,
+      subclassMask: typeof p.subclassMask === 'number' ? p.subclassMask >>> 0 : undefined,
+    };
+  });
+
+  return {
+    version: typeof obj.version === 'string' ? obj.version : undefined,
+    memSpellBitOffset: typeof obj.memSpellBitOffset === 'number' ? obj.memSpellBitOffset : -1,
+    synergies,
+    gcTraits,
+    perks,
+  };
+}
+
 /**
  * Pure synchronous indexer turning raw JSON payloads into a `GameCatalogs` bundle
  * with O(1) Maps. Usable in both browser (`loadCatalogs`) and offline tests.
@@ -223,18 +290,38 @@ export function buildCatalogIndex(raw: RawCatalogPayloads): GameCatalogs {
     subclassById.set(sub.id, sub);
   }
 
+  const builds = normalizeBuildCatalog(raw.builds);
+  const synergyById = new Map<number, SynergyEntry>();
+  const gcTraitByBit = new Map<number, GcTraitEntry>();
+  const perkById = new Map<number, PerkEntry>();
+  if (builds) {
+    for (const syn of builds.synergies) {
+      synergyById.set(syn.id, syn);
+    }
+    for (const trait of builds.gcTraits) {
+      gcTraitByBit.set(trait.bit, trait);
+    }
+    for (const perk of builds.perks) {
+      perkById.set(perk.id, perk);
+    }
+  }
+
   return {
     items,
     uniques,
     sets,
     gems,
     classData,
+    builds,
     itemById,
     uniqueById,
     gemByItemId,
     setById,
     subclassByKey,
     subclassById,
+    synergyById,
+    gcTraitByBit,
+    perkById,
   };
 }
 
@@ -247,22 +334,23 @@ async function fetchJson<T>(url: string, fetchFn: typeof fetch): Promise<T> {
 }
 
 /**
- * Async browser catalog loader fetching `items.json`, `uniques.json`, `gems.json`, and `classes.json`
- * from `baseUrl` (default `'./data'`) in parallel and constructing O(1) lookup maps.
+ * Async browser catalog loader fetching `items.json`, `uniques.json`, `gems.json`, `classes.json`,
+ * and optional `builds.json` from `baseUrl` (default `'./data'`) in parallel and constructing O(1) lookup maps.
  */
 export async function loadCatalogs(
   baseUrl = './data',
   fetchFn: typeof fetch = globalThis.fetch,
 ): Promise<GameCatalogs> {
   const cleanBase = baseUrl.replace(/\/+$/, '');
-  const [items, uniques, gems, classes] = await Promise.all([
+  const [items, uniques, gems, classes, builds] = await Promise.all([
     fetchJson<RawCatalogPayloads['items']>(`${cleanBase}/items.json`, fetchFn),
     fetchJson<RawCatalogPayloads['uniques']>(`${cleanBase}/uniques.json`, fetchFn),
     fetchJson<RawCatalogPayloads['gems']>(`${cleanBase}/gems.json`, fetchFn),
     fetchJson<RawCatalogPayloads['classes']>(`${cleanBase}/classes.json`, fetchFn),
+    fetchJson<RawCatalogPayloads['builds']>(`${cleanBase}/builds.json`, fetchFn).catch(() => null),
   ]);
 
-  return buildCatalogIndex({ items, uniques, gems, classes });
+  return buildCatalogIndex({ items, uniques, gems, classes, builds });
 }
 
 /**

@@ -172,6 +172,89 @@ const SORT_OPTIONS: ReadonlyArray<{
   { id: 'id_asc', label: 'ID' },
 ];
 
+interface QuickStatFilterPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly pattern: RegExp;
+}
+
+const QUICK_STAT_FILTERS: readonly QuickStatFilterPreset[] = [
+  { id: 'crit', label: 'Crit', pattern: /\bcrit(?:ical)?\b/i },
+  {
+    id: 'life_steal',
+    label: 'Life Leech',
+    pattern: /life\s*(?:steal|leech)|(?:steals?|leech(?:es)?)[^,\n]*\blife\b/i,
+  },
+  {
+    id: 'mana_steal',
+    label: 'Mana Leech',
+    pattern: /mana\s*(?:steal|leech)|(?:steals?|leech(?:es)?)[^,\n]*\bmana\b/i,
+  },
+  {
+    id: 'all_resist',
+    label: 'All Resist',
+    pattern: /all\s*(?:elemental\s*)?resist(?:ance)?s?|resist(?:ance)?s?\s*(?:to\s*)?all\b/i,
+  },
+  {
+    id: 'magic_find',
+    label: 'Magic Find',
+    pattern: /magic\s*find|finding\s*magic|chance\s*of\s*finding\s*magic/i,
+  },
+  {
+    id: 'spells',
+    label: '+Spells',
+    pattern: /spells?\s+are\s+increased|\+\d+[^\n]*spell|spell\s*level|\ball\s*spells\b|\+spells/i,
+  },
+  {
+    id: 'all_stats',
+    label: 'All Stats',
+    pattern: /all\s*(?:attributes|stats)/i,
+  },
+  {
+    id: 'fast_speed',
+    label: 'Fast Attack / FHR',
+    pattern: /\bfast(?:er|est)?\s+(?:attack|hit\s+recovery|block|cast)/i,
+  },
+  {
+    id: 'minions',
+    label: 'Minions',
+    pattern: /\bsummoned\s+minions?\b|\bminion\b/i,
+  },
+  { id: 'sockets', label: 'Sockets', pattern: /\bsocket(?:ed|s)?\b/i },
+];
+
+const QUICK_STAT_BY_ID: ReadonlyMap<string, QuickStatFilterPreset> = new Map(
+  QUICK_STAT_FILTERS.map((preset) => [preset.id, preset]),
+);
+
+function tokenizeQuery(raw: string): string[] {
+  return raw
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((tok) => tok.length > 0);
+}
+
+function matchesSearchTokens(haystackLower: string, tokens: readonly string[]): boolean {
+  for (const token of tokens) {
+    if (token === '+spells' || token === '+spell') {
+      if (!/spells?\s+are\s+increased|\+\d+[^\n]*spell|all\s*spell|\+spell/i.test(haystackLower)) {
+        return false;
+      }
+      continue;
+    }
+    if (!haystackLower.includes(token)) return false;
+  }
+  return true;
+}
+
+function matchesQuickStat(affixText: string, statFilterId: string): boolean {
+  if (!statFilterId) return true;
+  const preset = QUICK_STAT_BY_ID.get(statFilterId);
+  if (!preset) return true;
+  return preset.pattern.test(affixText);
+}
+
 const GEM_FAMILY_COLORS: Readonly<Record<string, string>> = {
   Ruby: '#ef4444',
   Amber: '#f59e0b',
@@ -283,6 +366,8 @@ export function ItemSpawner({
   const [uniqueWeaponSub, setUniqueWeaponSub] = useState<WeaponSubFilter>('all');
   const [uniqueArmorSub, setUniqueArmorSub] = useState<ArmorSubFilter>('all');
   const [uniqueSort, setUniqueSort] = useState<CatalogSortOption>('name_asc');
+  const [statFilter, setStatFilter] = useState<string>('');
+  const [expandedAffixUIds, setExpandedAffixUIds] = useState<Record<number, boolean>>({});
   const [gemGradeFilter, setGemGradeFilter] = useState<number | 'all'>(10);
   const [gemFamilyFilter, setGemFamilyFilter] = useState<string>('all');
   const [sigilQuality, setSigilQuality] = useState<SigilQualityOption>('rare');
@@ -324,6 +409,7 @@ export function ItemSpawner({
   }, [
     activeTab,
     searchQuery,
+    statFilter,
     minLvlInput,
     maxLvlInput,
     includeRawUniques,
@@ -400,10 +486,10 @@ export function ItemSpawner({
     [catalogs, preFillGemId],
   );
 
-  // Uniques pool matching search + level range + raw toggle (used for live Tier 1 / Tier 2 counts)
+  // Uniques pool matching search + stat filter + level range + raw toggle (used for live Tier 1 / Tier 2 counts)
   const uniqueSearchPool = useMemo(() => {
     if (!catalogs || activeTab !== 'uniques') return [] as UniqueEntry[];
-    const q = searchQuery.trim().toLowerCase();
+    const tokens = tokenizeQuery(searchQuery);
     const minLvl = parseOptionalInt(minLvlInput);
     const maxLvl = parseOptionalInt(maxLvlInput);
 
@@ -413,15 +499,26 @@ export function ItemSpawner({
       if (minLvl !== null && u.minLvl < minLvl) return false;
       if (maxLvl !== null && u.minLvl > maxLvl) return false;
 
-      if (q.length > 0) {
+      const affixJoined = u.affixes && u.affixes.length > 0 ? u.affixes.join(' ') : '';
+      if (statFilter && !matchesQuickStat(affixJoined, statFilter)) return false;
+
+      if (tokens.length > 0) {
         const base = catalogs.itemById.get(u.baseIdx);
         const baseName = base?.name ?? '';
-        const hay = `${u.name} ${baseName} ${u.uIdx} ${u.baseIdx}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const hay = `${u.name} ${baseName} ${u.uIdx} ${u.baseIdx} ${affixJoined}`.toLowerCase();
+        if (!matchesSearchTokens(hay, tokens)) return false;
       }
       return true;
     });
-  }, [catalogs, activeTab, searchQuery, minLvlInput, maxLvlInput, includeRawUniques]);
+  }, [
+    catalogs,
+    activeTab,
+    searchQuery,
+    statFilter,
+    minLvlInput,
+    maxLvlInput,
+    includeRawUniques,
+  ]);
 
   const uniqueCategoryCounts = useMemo(() => {
     const tier1: Record<SlotCategoryFilter, number> = {
@@ -530,7 +627,7 @@ export function ItemSpawner({
     if (!catalogs || activeTab !== 'sets') {
       return [] as Array<{ set: SetEntry; pieces: UniqueEntry[]; minLvl: number; maxLvl: number }>;
     }
-    const q = searchQuery.trim().toLowerCase();
+    const tokens = tokenizeQuery(searchQuery);
     const minLvl = parseOptionalInt(minLvlInput);
     const maxLvl = parseOptionalInt(maxLvlInput);
 
@@ -550,15 +647,34 @@ export function ItemSpawner({
       if (minLvl !== null && setMax < minLvl) continue;
       if (maxLvl !== null && setMin > maxLvl) continue;
 
-      if (q.length > 0) {
-        const setMatch =
-          setEntry.name.toLowerCase().includes(q) || String(setEntry.setId) === q;
-        const matchingPieces = setMatch
-          ? pieces
-          : pieces.filter((p) => {
-              const baseName = catalogs.itemById.get(p.baseIdx)?.name ?? '';
-              return `${p.name} ${baseName} ${p.uIdx}`.toLowerCase().includes(q);
-            });
+      const bonusText = setEntry.bonuses
+        ? setEntry.bonuses.flatMap((tier) => tier.lines).join(' ')
+        : '';
+      const allPiecesAffixText = pieces
+        .flatMap((p) => p.affixes ?? [])
+        .join(' ');
+      const setStatText = `${bonusText} ${allPiecesAffixText}`;
+
+      if (statFilter && !matchesQuickStat(setStatText, statFilter)) continue;
+
+      if (tokens.length > 0) {
+        const setHay = `${setEntry.name} ${setEntry.setId} ${bonusText}`.toLowerCase();
+        const setDirectMatch = matchesSearchTokens(setHay, tokens);
+        if (setDirectMatch) {
+          groups.push({ set: setEntry, pieces, minLvl: setMin, maxLvl: setMax });
+          continue;
+        }
+        const matchingPieces = pieces.filter((p) => {
+          const baseName = catalogs.itemById.get(p.baseIdx)?.name ?? '';
+          const pieceAffixes = p.affixes ? p.affixes.join(' ') : '';
+          const pieceHay =
+            `${setEntry.name} ${p.name} ${baseName} ${p.uIdx} ${pieceAffixes} ${bonusText}`.toLowerCase();
+          return (
+            matchesSearchTokens(pieceHay, tokens) &&
+            (!statFilter ||
+              matchesQuickStat(`${pieceAffixes} ${bonusText}`, statFilter))
+          );
+        });
         if (matchingPieces.length === 0) continue;
         groups.push({ set: setEntry, pieces: matchingPieces, minLvl: setMin, maxLvl: setMax });
       } else {
@@ -567,7 +683,7 @@ export function ItemSpawner({
     }
 
     return groups;
-  }, [catalogs, activeTab, searchQuery, minLvlInput, maxLvlInput]);
+  }, [catalogs, activeTab, searchQuery, statFilter, minLvlInput, maxLvlInput]);
 
   // Filtered Gems
   const filteredGems = useMemo(() => {
@@ -1215,15 +1331,13 @@ export function ItemSpawner({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={
-                    activeTab === 'uniques'
-                      ? 'Search 4,297 Uniques by name, base item, or uIdx…'
-                      : activeTab === 'sets'
-                        ? 'Search 26 Sets or 120 Set pieces by name or base item…'
-                        : activeTab === 'gems'
-                          ? 'Search Gems by family, grade, or weapon/armor bonus…'
-                          : activeTab === 'sigils'
-                            ? 'Filter Sigils by ID (2504–2508)…'
-                            : 'Search 2,895 Base items by name, type, or ID…'
+                    activeTab === 'uniques' || activeTab === 'sets'
+                      ? 'Search name, base item, ID, or stats (e.g. crit, all resist, life steal, magic find, +spells)...'
+                      : activeTab === 'gems'
+                        ? 'Search Gems by family, grade, or weapon/armor bonus…'
+                        : activeTab === 'sigils'
+                          ? 'Filter Sigils by ID (2504–2508)…'
+                          : 'Search 2,895 Base items by name, type, or ID…'
                   }
                   className="stone-input w-full rounded py-2 pr-8 pl-9 text-xs"
                 />
@@ -1321,6 +1435,7 @@ export function ItemSpawner({
                   })}
 
                   {(searchQuery.trim() !== '' ||
+                    statFilter !== '' ||
                     minLvlInput.trim() !== '' ||
                     maxLvlInput.trim() !== '' ||
                     (activeTab === 'uniques'
@@ -1330,6 +1445,7 @@ export function ItemSpawner({
                       type="button"
                       onClick={() => {
                         setSearchQuery('');
+                        setStatFilter('');
                         setMinLvlInput('');
                         setMaxLvlInput('');
                         if (activeTab === 'uniques') {
@@ -1343,7 +1459,7 @@ export function ItemSpawner({
                         }
                       }}
                       className="inline-flex items-center gap-1 rounded border border-gold-dim/35 bg-stone/70 px-2 py-0.5 text-[11px] text-ash transition-colors hover:border-gold hover:text-gold-bright cursor-pointer"
-                      title="Clear search, level range, and slot filters"
+                      title="Clear search, stat filter, level range, and slot filters"
                     >
                       <RotateCcw className="h-3 w-3" aria-hidden="true" />
                       Reset
@@ -1404,6 +1520,46 @@ export function ItemSpawner({
                       </select>
                     )}
                   </div>
+                )}
+              </div>
+            )}
+
+            {/* Quick Stat Filter Chips (Uniques & Sets) */}
+            {(activeTab === 'uniques' || activeTab === 'sets') && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono text-[10px] tracking-wider text-ash uppercase">
+                  Stat:
+                </span>
+                {QUICK_STAT_FILTERS.map((preset) => {
+                  const isActive = statFilter === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        setStatFilter((prev) => (prev === preset.id ? '' : preset.id))
+                      }
+                      className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                        isActive
+                          ? 'border-gold bg-gold/22 text-gold-bright shadow-[inset_0_1px_0_rgba(255,236,179,0.2)]'
+                          : 'border-rarity-magic/30 bg-stone-recessed text-ash hover:border-rarity-magic/70 hover:text-rarity-magic'
+                      }`}
+                      title={`Filter items containing ${preset.label}`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+                {statFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setStatFilter('')}
+                    className="inline-flex items-center gap-1 rounded border border-gold-dim/35 bg-stone/70 px-2 py-0.5 text-[11px] text-ash hover:border-gold hover:text-gold-bright cursor-pointer"
+                    title="Clear active stat filter"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                    Clear
+                  </button>
                 )}
               </div>
             )}
@@ -1714,7 +1870,7 @@ export function ItemSpawner({
                     return (
                       <div
                         key={u.uIdx}
-                        className="stone-card flex items-center justify-between gap-3 rounded px-3 py-2.5 transition-colors hover:border-rarity-unique/70"
+                        className="stone-card flex items-start justify-between gap-3 rounded px-3 py-2.5 transition-colors hover:border-rarity-unique/70"
                       >
                         <div className="stone-inset flex h-12 w-11 shrink-0 items-center justify-center rounded border-rarity-unique/35">
                           <ItemSprite
@@ -1757,6 +1913,17 @@ export function ItemSpawner({
                             <span className="text-rune">•</span>
                             <span className="font-mono text-rune">uIdx #{u.uIdx}</span>
                           </div>
+
+                          <AffixLineList
+                            affixes={u.affixes}
+                            expanded={Boolean(expandedAffixUIds[u.uIdx])}
+                            onToggle={() =>
+                              setExpandedAffixUIds((prev) => ({
+                                ...prev,
+                                [u.uIdx]: !prev[u.uIdx],
+                              }))
+                            }
+                          />
 
                           {preSocketCount > 0 && activeGemBonus && (
                             <div className="mt-1 truncate text-[10px] text-rarity-gem">
@@ -1879,6 +2046,27 @@ export function ItemSpawner({
                           </button>
                         </div>
 
+                        {/* Set Piece-Count Bonuses Strip */}
+                        {set.bonuses && set.bonuses.length > 0 && (
+                          <div className="border-b border-gold-dim/20 bg-obsidian/55 px-3.5 py-2">
+                            <div className="space-y-1">
+                              {set.bonuses.map((tier) => (
+                                <div
+                                  key={tier.pieces}
+                                  className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] leading-snug text-rarity-set"
+                                >
+                                  <span className="shrink-0 font-mono text-[10px] font-semibold text-rarity-set/85">
+                                    ({tier.pieces}) Set:
+                                  </span>
+                                  <span className="text-rarity-set/95">
+                                    {tier.lines.join(' · ')}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {!isCollapsed && (
                           <div className="divide-y divide-gold-dim/15 p-2">
                             {pieces.map((piece) => {
@@ -1886,7 +2074,7 @@ export function ItemSpawner({
                               return (
                                 <div
                                   key={piece.uIdx}
-                                  className="flex items-center justify-between gap-2.5 px-2 py-1.5 hover:bg-stone-hover/40"
+                                  className="flex items-start justify-between gap-2.5 px-2 py-2 hover:bg-stone-hover/40"
                                 >
                                   <div className="stone-inset flex h-12 w-10 shrink-0 items-center justify-center rounded border-rarity-set/35">
                                     <ItemSprite
@@ -1916,6 +2104,17 @@ export function ItemSpawner({
                                         {piece.w}×{piece.h}
                                       </span>
                                     </div>
+
+                                    <AffixLineList
+                                      affixes={piece.affixes}
+                                      expanded={Boolean(expandedAffixUIds[piece.uIdx])}
+                                      onToggle={() =>
+                                        setExpandedAffixUIds((prev) => ({
+                                          ...prev,
+                                          [piece.uIdx]: !prev[piece.uIdx],
+                                        }))
+                                      }
+                                    />
                                   </div>
                                   <button
                                     type="button"
@@ -2315,6 +2514,41 @@ export function ItemSpawner({
         </div>
       )}
     </StonePanel>
+  );
+}
+
+interface AffixLineListProps {
+  affixes?: readonly string[];
+  expanded: boolean;
+  onToggle: () => void;
+}
+
+const MAX_COLLAPSED_AFFIX_LINES = 5;
+
+function AffixLineList({ affixes, expanded, onToggle }: AffixLineListProps) {
+  if (!affixes || affixes.length === 0) return null;
+
+  const hasOverflow = affixes.length > MAX_COLLAPSED_AFFIX_LINES;
+  const visibleLines = expanded ? affixes : affixes.slice(0, MAX_COLLAPSED_AFFIX_LINES);
+  const hiddenCount = affixes.length - MAX_COLLAPSED_AFFIX_LINES;
+
+  return (
+    <div className="mt-1.5 space-y-0.5 text-[11px] leading-snug text-rarity-magic">
+      {visibleLines.map((line, idx) => (
+        <div key={`${idx}:${line}`} className="break-words">
+          {line}
+        </div>
+      ))}
+      {hasOverflow && (
+        <button
+          type="button"
+          onClick={onToggle}
+          className="mt-0.5 inline-flex items-center font-mono text-[10px] font-semibold text-gold hover:text-gold-bright cursor-pointer"
+        >
+          {expanded ? 'Show less' : `+${hiddenCount} more`}
+        </button>
+      )}
+    </div>
   );
 }
 

@@ -13,6 +13,7 @@ import {
 import { codecDecode } from '@/engine/codec';
 import {
   addItemToListAndGrid,
+  autoSortGrid,
   canPlaceInGrid,
   findFirstFreeSlot,
   getItemFootprintInGrid,
@@ -638,6 +639,65 @@ describe('TH4 bottom-left anchor grid engine & gold pile synchronization', () =>
     expect(resFull.truncated).toBe(true);
     expect(resFull.actualGold).toBe(fullHero.gold);
   });
+
+  it('autoSortGrid packs largest items first with bottom-left anchors and rolls back atomically on overflow', () => {
+    const small = createGoldPkItem(100, 1n);
+    const wide = createGoldPkItem(200, 2n);
+    const tall = createGoldPkItem(300, 3n);
+    const huge = createGoldPkItem(400, 4n);
+    const sizeMap = new Map<PkItem, { w: number; h: number; priority: number; name: string }>([
+      [small, { w: 1, h: 1, priority: 8, name: 'Small' }],
+      [wide, { w: 2, h: 1, priority: 5, name: 'Wide' }],
+      [tall, { w: 1, h: 3, priority: 2, name: 'Tall' }],
+      [huge, { w: 2, h: 4, priority: 1, name: 'Huge' }],
+    ]);
+
+    const items = [small, wide, tall, huge];
+    const grid = new Array<number>(70).fill(0);
+    const res = autoSortGrid(items, grid, 10, 7, (it) => sizeMap.get(it)!);
+    expect(res.sorted).toBe(true);
+    expect(res.numItems).toBe(4);
+    // Order must be: 2x4 (h=4), 1x3 (h=3), 2x1 (w*h=2), 1x1 (w*h=1)
+    expect(items).toEqual([huge, tall, wide, small]);
+    // 2x4 at (0,0) -> bottom-left anchor +1 at (row=3, col=0)
+    expect(getItemFootprintInGrid(grid, 10, 7, 1)).toMatchObject({
+      col: 0,
+      row: 0,
+      w: 2,
+      h: 4,
+      anchorCol: 0,
+      anchorRow: 3,
+      hasValidAnchor: true,
+    });
+    // 1x3 at (2,0) -> bottom-left anchor +2 at (row=2, col=2)
+    expect(getItemFootprintInGrid(grid, 10, 7, 2)).toMatchObject({
+      col: 2,
+      row: 0,
+      w: 1,
+      h: 3,
+      anchorCol: 2,
+      anchorRow: 2,
+      hasValidAnchor: true,
+    });
+
+    // Atomic rollback test: 6 items of 2x4 cannot fit in a 10x5 grid (max 5 across, height 5 < 8)
+    const overflowItems = Array.from({ length: 6 }, (_, i) => createGoldPkItem(i + 1, BigInt(i + 10)));
+    const overflowGrid = new Array<number>(50).fill(0);
+    overflowGrid[0] = 99; // sentinel to prove zero mutation on failure
+    const snapshotItems = [...overflowItems];
+    const snapshotGrid = [...overflowGrid];
+
+    const failRes = autoSortGrid(overflowItems, overflowGrid, 10, 5, () => ({
+      w: 2,
+      h: 4,
+      priority: 1,
+      name: 'Oversize',
+    }));
+    expect(failRes.sorted).toBe(false);
+    expect(failRes.numItems).toBe(6);
+    expect(overflowItems).toEqual(snapshotItems);
+    expect(overflowGrid).toEqual(snapshotGrid);
+  });
 });
 
 describe('CheckStatsSanitizer & CheckPlrStats validator + clampToSafe', () => {
@@ -845,5 +905,49 @@ describe('Async browser catalog loader & O(1) lookup maps', () => {
       w: cats.uniqueById.get(0)!.w,
       h: cats.uniqueById.get(0)!.h,
     });
+  });
+
+  it('gracefully loads optional builds.json and indexes synergyById, gcTraitByBit, and perkById', async () => {
+    const sampleBuilds = {
+      version: '0.869',
+      memSpellBitOffset: -1,
+      synergies: [{ id: 1, name: 'All-Rounder', description: '+25 to all max stats', statNote: '+100 sum' }],
+      gcTraits: [{ bit: 8, maskHex: '0x100', name: 'Scholar', description: 'Magic focus' }],
+      perks: [{ id: 114, name: 'Titan Might', description: '+stat cap', maxRank: 10, category: 'Stats' }],
+    };
+
+    const mockFetchWithBuilds: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const fileName = url.split('/').pop()!;
+      if (fileName === 'builds.json') {
+        return new Response(JSON.stringify(sampleBuilds), { status: 200 });
+      }
+      const body = readFileSync(resolve(DATA_DIR, fileName), 'utf-8');
+      return new Response(body, { status: 200 });
+    };
+
+    const withBuilds = await loadCatalogs('./data', mockFetchWithBuilds);
+    expect(withBuilds.builds).not.toBeNull();
+    expect(withBuilds.builds!.memSpellBitOffset).toBe(-1);
+    expect(withBuilds.synergyById.get(1)?.name).toBe('All-Rounder');
+    expect(withBuilds.gcTraitByBit.get(8)?.maskHex).toBe('0x100');
+    expect(withBuilds.perkById.get(114)?.maxRank).toBe(10);
+
+    // 404 on builds.json degrades cleanly to builds: null without rejecting loadCatalogs()
+    const mockFetchNoBuilds: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const fileName = url.split('/').pop()!;
+      if (fileName === 'builds.json') {
+        return new Response('Not Found', { status: 404 });
+      }
+      const body = readFileSync(resolve(DATA_DIR, fileName), 'utf-8');
+      return new Response(body, { status: 200 });
+    };
+
+    const withoutBuilds = await loadCatalogs('./data', mockFetchNoBuilds);
+    expect(withoutBuilds.builds).toBeNull();
+    expect(withoutBuilds.synergyById.size).toBe(0);
+    expect(withoutBuilds.gcTraitByBit.size).toBe(0);
+    expect(withoutBuilds.perkById.size).toBe(0);
   });
 });

@@ -2,6 +2,7 @@ import { useRef, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
   Archive,
+  BookOpen,
   Download,
   Flame,
   FolderOpen,
@@ -44,6 +45,7 @@ const TABS: ReadonlyArray<{
   readonly Icon: typeof User;
 }> = [
   { id: 'character', label: 'Hero & Stats', Icon: User },
+  { id: 'builds', label: 'Spells & Builds', Icon: BookOpen },
   { id: 'inventory', label: 'Gear & Bags', Icon: Swords },
   { id: 'stash', label: 'Stash Vaults', Icon: Archive },
   { id: 'forge', label: 'Item Forge', Icon: Hammer },

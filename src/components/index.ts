@@ -7,6 +7,7 @@ export {
 } from './DropZone';
 export { HeaderBar, type HeaderBarProps } from './HeaderBar';
 export { CharacterPanel, type CharacterPanelProps } from './CharacterPanel';
+export { BuildsPanel, type BuildsPanelProps } from './BuildsPanel';
 export {
   DiabloTooltip,
   FloatingItemTooltip,
@@ -19,6 +20,8 @@ export {
 export { Paperdoll, type PaperdollProps } from './Paperdoll';
 export {
   ItemGrid,
+  TH4_ITEM_DRAG_MIME,
+  parseDraggedItemRef,
   type ItemGridProps,
   type GridContainerType,
 } from './ItemGrid';

@@ -8,11 +8,11 @@
  *   - 64B `PkItemStruct` codec, item spawners & 6-socket gem helpers
  *   - `PkPlayerStruct` (`11,817B`) hero codec & 31-subclass mappings
  *   - Personal Stash (`trans`), 100-page Shared Stash, `additionalherodata`, `wpnswp`, `spellhotkeys`
- *   - Bottom-left anchor Grid engine & Gold pile synchronizer
+ *   - Bottom-left anchor Grid engine, Atomic Auto-Sort & Gold pile synchronizer
  *   - `CheckStatsSanitizer` / `CheckPlrStats` validator & `clampToSafe`
- *   - Async browser catalog loader & O(1) lookup maps
- *   - Item display metadata formatter (`describeItem`)
- *   - Unified Save Archive facade (`loadSaveArchive`, `exportSaveArchive`, container helpers)
+ *   - Async browser catalog loader (items, uniques, gems, classes, builds) & O(1) lookup maps
+ *   - Item display metadata formatter (`describeItem` incl. unique affixes & set bonuses)
+ *   - Unified Save Archive facade (`loadSaveArchive`, `exportSaveArchive`, transfer/drag-drop/auto-sort helpers)
  */
 
 export * from './pkware.ts';

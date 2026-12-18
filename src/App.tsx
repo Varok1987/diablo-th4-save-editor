@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  BuildsPanel,
   CharacterPanel,
   DropZone,
   HeaderBar,
@@ -22,6 +23,7 @@ import {
 import {
   ADDITIONAL_HERO_DATA_SIZE,
   INVBODY_SLOTS,
+  autoSortSaveContainer,
   cloneHero,
   cloneItemAtRef,
   deleteItemAtRef,
@@ -33,8 +35,10 @@ import {
   loadCatalogs,
   loadSaveArchive,
   moveItemInGridContainer,
+  placeDraggedItemInContainer,
   spawnItemIntoSave,
   syncGoldPiles,
+  transferItemBetweenContainers,
   triggerSaveDownload,
   updateItemAtRef,
   validateHero,
@@ -481,6 +485,88 @@ export function App() {
     [save, catalogs, activeStashPage, pushToast],
   );
 
+  const handleTransferItem = useCallback(
+    (ref: SelectedItemRef, target: SpawnTargetContainer, stashPage?: number) => {
+      if (!save) return;
+      const effectivePage = stashPage ?? activeStashPage;
+      const sourceItem = getItemAtRef(save, ref);
+      const itemName = sourceItem ? describeItem(sourceItem, catalogs).name : 'Item';
+      const res = transferItemBetweenContainers(save, ref, target, catalogs, effectivePage);
+      if (res.transferred) {
+        setSave(res.save);
+        setSelectedRef(res.ref);
+        setDirty(true);
+        pushToast(
+          'success',
+          `Moved ${itemName} to ${formatSpawnTargetLabel(target, effectivePage)}.`,
+        );
+      } else {
+        pushToast('warning', res.error ?? 'Could not move item to destination container.');
+      }
+    },
+    [save, catalogs, activeStashPage, pushToast],
+  );
+
+  const handleAutoSort = useCallback(
+    (
+      container: 'invList' | 'sigilList' | 'personalStash' | 'sharedStash',
+      stashPage?: number,
+    ) => {
+      if (!save) return;
+      const effectivePage = stashPage ?? activeStashPage;
+      const res = autoSortSaveContainer(save, container, catalogs, effectivePage);
+      if (res.sorted) {
+        setSave(res.save);
+        setSelectedRef(null);
+        setDirty(true);
+        pushToast(
+          'success',
+          `Auto-sorted ${formatSpawnTargetLabel(container, effectivePage)} cleanly.`,
+        );
+      } else {
+        pushToast('warning', res.error ?? 'Could not auto-sort container.');
+      }
+    },
+    [save, catalogs, activeStashPage, pushToast],
+  );
+
+  const handleDropItemToGrid = useCallback(
+    (
+      fromRef: SelectedItemRef,
+      destContainer: 'invList' | 'sigilList' | 'personalStash' | 'sharedStash',
+      destCol: number,
+      destRow: number,
+      destStashPage?: number,
+    ) => {
+      if (!save) return;
+      const effectivePage = destStashPage ?? activeStashPage;
+      const res = placeDraggedItemInContainer(
+        save,
+        fromRef,
+        destContainer,
+        destCol,
+        destRow,
+        catalogs,
+        effectivePage,
+      );
+      if (res.moved) {
+        setSave(res.save);
+        setSelectedRef(res.ref);
+        setDirty(true);
+      } else {
+        pushToast('warning', res.error ?? 'Target cells are occupied or out of bounds.');
+      }
+    },
+    [save, catalogs, activeStashPage, pushToast],
+  );
+
+  const handleDropItemToBodySlot = useCallback(
+    (fromRef: SelectedItemRef, slotIndex: number) => {
+      handleEquipToSlot(fromRef, slotIndex);
+    },
+    [handleEquipToSlot],
+  );
+
   const handleExport = useCallback(() => {
     if (!save) return;
     try {
@@ -531,7 +617,10 @@ export function App() {
             save={save}
             catalogs={catalogs}
             activeTab={activeTab}
-            onTabChange={setActiveTab}
+            onTabChange={(nextTab) => {
+              setActiveTab(nextTab);
+              window.scrollTo({ top: 0, behavior: 'instant' });
+            }}
             dirty={dirty}
             stripSpSession={stripSpSession}
             onStripSpSessionChange={setStripSpSession}
@@ -553,6 +642,15 @@ export function App() {
               />
             )}
 
+            {activeTab === 'builds' && sanitizerReport && (
+              <BuildsPanel
+                hero={save.hero}
+                catalogs={catalogs}
+                report={sanitizerReport}
+                onHeroChange={handleHeroChange}
+              />
+            )}
+
             {(activeTab === 'inventory' || activeTab === 'stash') && (
               <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
                 <InventoryView
@@ -565,6 +663,9 @@ export function App() {
                   activeStashPage={activeStashPage}
                   onActiveStashPageChange={setActiveStashPage}
                   onUnlockedStashTabsChange={handleUnlockedStashTabsChange}
+                  onAutoSort={handleAutoSort}
+                  onDropItemToGrid={handleDropItemToGrid}
+                  onDropItemToBodySlot={handleDropItemToBodySlot}
                 />
 
                 <div className="xl:sticky xl:top-28">
@@ -577,6 +678,8 @@ export function App() {
                     onCloneItem={handleCloneItem}
                     onEquipToSlot={handleEquipToSlot}
                     onOpenForgeForSlot={() => setActiveTab('forge')}
+                    activeStashPage={activeStashPage}
+                    onTransferItem={handleTransferItem}
                   />
                 </div>
               </div>
@@ -647,8 +750,34 @@ export function App() {
 
       {/* Gothic Sanctuary Footer */}
       <footer className="mt-auto border-t border-gold-dim/25 bg-obsidian/80 px-4 py-4 text-center text-xs text-rune">
-        TH4 v0.869 · 100% Client-Side Browser Engine · Always back up your{' '}
-        <span className="font-mono text-ash">.ssv</span> before replacing
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <span>
+            TH4 v0.869 · 100% Client-Side Browser Engine · Always back up your{' '}
+            <span className="font-mono text-ash">.ssv</span> before replacing
+          </span>
+          <span className="text-gold-muted" aria-hidden="true">
+            ·
+          </span>
+          <a
+            href="https://github.com/Varok1987/diablo-th4-save-editor"
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-ash underline-offset-2 transition-colors hover:text-gold-bright hover:underline"
+          >
+            GitHub
+          </a>
+          <span className="text-gold-muted" aria-hidden="true">
+            ·
+          </span>
+          <a
+            href="https://fearlessrevolution.com/viewtopic.php?f=4&t=37149&start=75"
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-ash underline-offset-2 transition-colors hover:text-gold-bright hover:underline"
+          >
+            Companion Cheat Table
+          </a>
+        </div>
       </footer>
 
       {/* Bottom-Right Toast Notification Stack */}

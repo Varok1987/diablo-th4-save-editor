@@ -3,10 +3,10 @@
  * Imported across the save engine facade and all React UI panels.
  */
 
-import type { GemEntry } from './catalog';
+import type { GemEntry, SetBonusTier } from './catalog';
 import type { ItemRarity } from './index';
 
-export type EditorTabId = 'character' | 'inventory' | 'stash' | 'forge';
+export type EditorTabId = 'character' | 'builds' | 'inventory' | 'stash' | 'forge';
 
 export type ContainerKind =
   | 'invBody'
@@ -69,6 +69,10 @@ export interface ItemDisplayInfo {
   readonly socketedGems: ReadonlyArray<GemEntry | null>;
   readonly categoryLabel: string;
   readonly shortCode: string;
+  /** Decoded human-readable TH4 unique affix lines (empty for non-uniques or unpopulated catalog) */
+  readonly affixLines: readonly string[];
+  /** Set piece-count bonus tiers when item belongs to a Set */
+  readonly setBonuses?: readonly SetBonusTier[];
 }
 
 export interface ToastNotice {

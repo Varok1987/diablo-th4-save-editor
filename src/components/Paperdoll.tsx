@@ -3,6 +3,7 @@ import {
   useMemo,
   useState,
   type CSSProperties,
+  type DragEvent,
   type MouseEvent,
   type ReactNode,
 } from 'react';
@@ -23,6 +24,7 @@ import {
   SocketPips,
   formatCompactGold,
 } from '@/components/DiabloTooltip';
+import { TH4_ITEM_DRAG_MIME, parseDraggedItemRef } from '@/components/ItemGrid';
 import { PkItemSprite } from '@/components/ItemSprite';
 import { INVBODY_SLOTS, type InvBodySlotMeta } from '@/engine/hero';
 import { describeItem } from '@/engine/itemDisplay';
@@ -42,6 +44,10 @@ export interface PaperdollProps {
   catalogs: GameCatalogs | null;
   selectedRef: SelectedItemRef | null;
   onSelect: (ref: SelectedItemRef) => void;
+  draggingRef?: SelectedItemRef | null;
+  onDragStartItem?: (ref: SelectedItemRef) => void;
+  onDragEndItem?: () => void;
+  onDropToBodySlot?: (fromRef: SelectedItemRef, slotIndex: number) => void;
 }
 
 interface SlotPlacement {
@@ -143,10 +149,23 @@ export function Paperdoll({
   catalogs,
   selectedRef,
   onSelect,
+  draggingRef = null,
+  onDragStartItem,
+  onDragEndItem,
+  onDropToBodySlot,
 }: PaperdollProps) {
   const [hover, setHover] = useState<HoverState | null>(null);
+  const [dragOverBodySlot, setDragOverBodySlot] = useState<number | null>(null);
 
-  // Dismiss hover tooltip immediately on scroll so floating portal never drifts
+  // Dismiss hover tooltip immediately on scroll or when dragging starts
+  useEffect(() => {
+    if (draggingRef) {
+      setHover(null);
+    } else {
+      setDragOverBodySlot(null);
+    }
+  }, [draggingRef]);
+
   useEffect(() => {
     if (!hover) return;
     const dismiss = () => setHover(null);
@@ -168,6 +187,7 @@ export function Paperdoll({
   }, [hero.invBody, catalogs]);
 
   const handleEnter = (item: PkItem, e: MouseEvent<HTMLButtonElement>) => {
+    if (draggingRef) return;
     const info = describeItem(item, catalogs);
     if (info.isEmpty) {
       setHover(null);
@@ -182,12 +202,14 @@ export function Paperdoll({
 
   const renderSlotTile = (opts: {
     item: PkItem;
+    slotRef: SelectedItemRef;
     slotMetaName: string;
     shortLabel: string;
     isSelected: boolean;
     compact: boolean;
     tall: boolean;
     disabled?: boolean;
+    acceptDropBodySlot?: number;
     emptyIcon: ReactNode;
     gridStyle?: CSSProperties;
     onClick: () => void;
@@ -197,23 +219,92 @@ export function Paperdoll({
     const rarityMeta = ITEM_RARITY_META[info.rarity];
     const accentHex = info.isGold ? '#f5d04c' : rarityMeta.hex;
     const isUnidentified = occupied && !info.identified && !info.isGold && !info.isGem;
+    const isBeingDragged =
+      draggingRef !== null &&
+      draggingRef.container === opts.slotRef.container &&
+      draggingRef.index === opts.slotRef.index;
+    const isDropHovered =
+      opts.acceptDropBodySlot !== undefined && dragOverBodySlot === opts.acceptDropBodySlot;
+    const canDrag = occupied && !opts.disabled;
 
     const tileStyle: CSSProperties = {
       ...opts.gridStyle,
       ...(occupied
         ? {
-            borderColor: opts.isSelected ? '#e0bd6f' : `${accentHex}99`,
-            background: `linear-gradient(180deg, ${accentHex}22 0%, rgba(15, 13, 20, 0.94) 100%)`,
-            boxShadow: opts.isSelected
-              ? '0 0 0 2px #e0bd6f, 0 0 18px rgba(224, 189, 111, 0.48), inset 0 1px 0 rgba(255, 240, 200, 0.28)'
-              : `inset 0 0 14px ${accentHex}1c, inset 0 1px 0 rgba(255, 255, 255, 0.08)`,
+            borderColor: isDropHovered
+              ? '#34d399'
+              : opts.isSelected
+                ? '#e0bd6f'
+                : `${accentHex}99`,
+            background: isDropHovered
+              ? 'linear-gradient(180deg, rgba(16, 185, 129, 0.28) 0%, rgba(15, 13, 20, 0.94) 100%)'
+              : `linear-gradient(180deg, ${accentHex}22 0%, rgba(15, 13, 20, 0.94) 100%)`,
+            boxShadow: isDropHovered
+              ? '0 0 0 2px #34d399, 0 0 18px rgba(52, 211, 153, 0.5)'
+              : opts.isSelected
+                ? '0 0 0 2px #e0bd6f, 0 0 18px rgba(224, 189, 111, 0.48), inset 0 1px 0 rgba(255, 240, 200, 0.28)'
+                : `inset 0 0 14px ${accentHex}1c, inset 0 1px 0 rgba(255, 255, 255, 0.08)`,
           }
-        : opts.isSelected
+        : isDropHovered
           ? {
-              borderColor: '#e0bd6f',
-              boxShadow: '0 0 0 2px #e0bd6f, 0 0 16px rgba(224, 189, 111, 0.4)',
+              borderColor: '#34d399',
+              background:
+                'linear-gradient(180deg, rgba(16, 185, 129, 0.24) 0%, rgba(12, 16, 14, 0.94) 100%)',
+              boxShadow: '0 0 0 2px #34d399, 0 0 18px rgba(52, 211, 153, 0.45)',
             }
-          : {}),
+          : opts.isSelected
+            ? {
+                borderColor: '#e0bd6f',
+                boxShadow: '0 0 0 2px #e0bd6f, 0 0 16px rgba(224, 189, 111, 0.4)',
+              }
+            : {}),
+      ...(isBeingDragged ? { opacity: 0.48, borderStyle: 'dashed' } : {}),
+    };
+
+    const handleSlotDragStart = (e: DragEvent<HTMLButtonElement>) => {
+      if (!canDrag) {
+        e.preventDefault();
+        return;
+      }
+      setHover(null);
+      e.dataTransfer.setData(TH4_ITEM_DRAG_MIME, JSON.stringify(opts.slotRef));
+      e.dataTransfer.setData('text/plain', info.name);
+      e.dataTransfer.effectAllowed = 'move';
+      onDragStartItem?.(opts.slotRef);
+    };
+
+    const handleSlotDragEnd = () => {
+      setDragOverBodySlot(null);
+      onDragEndItem?.();
+    };
+
+    const handleSlotDragOver = (e: DragEvent<HTMLButtonElement>) => {
+      if (opts.acceptDropBodySlot === undefined || !onDropToBodySlot) return;
+      const hasPayload =
+        draggingRef !== null || e.dataTransfer.types.includes(TH4_ITEM_DRAG_MIME);
+      if (!hasPayload) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (dragOverBodySlot !== opts.acceptDropBodySlot) {
+        setDragOverBodySlot(opts.acceptDropBodySlot);
+      }
+    };
+
+    const handleSlotDragLeave = (e: DragEvent<HTMLButtonElement>) => {
+      if (opts.acceptDropBodySlot === undefined) return;
+      const nextTarget = e.relatedTarget as Node | null;
+      if (nextTarget && e.currentTarget.contains(nextTarget)) return;
+      setDragOverBodySlot((prev) => (prev === opts.acceptDropBodySlot ? null : prev));
+    };
+
+    const handleSlotDrop = (e: DragEvent<HTMLButtonElement>) => {
+      if (opts.acceptDropBodySlot === undefined || !onDropToBodySlot) return;
+      const fromRef = draggingRef ?? parseDraggedItemRef(e.dataTransfer);
+      if (!fromRef) return;
+      e.preventDefault();
+      setDragOverBodySlot(null);
+      onDropToBodySlot(fromRef, opts.acceptDropBodySlot);
+      onDragEndItem?.();
     };
 
     const textFallback = (
@@ -261,9 +352,15 @@ export function Paperdoll({
       <button
         type="button"
         disabled={opts.disabled}
+        draggable={canDrag}
         onClick={opts.onClick}
         onMouseEnter={(e) => handleEnter(opts.item, e)}
         onMouseLeave={handleLeave}
+        onDragStart={handleSlotDragStart}
+        onDragEnd={handleSlotDragEnd}
+        onDragOver={handleSlotDragOver}
+        onDragLeave={handleSlotDragLeave}
+        onDrop={handleSlotDrop}
         style={tileStyle}
         aria-label={
           occupied
@@ -279,7 +376,13 @@ export function Paperdoll({
             : opts.compact
               ? 'justify-between px-1 py-1'
               : 'justify-between px-1.5 py-1.5'
-        } ${opts.disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer'}`}
+        } ${
+          opts.disabled
+            ? 'cursor-not-allowed opacity-45'
+            : canDrag
+              ? 'cursor-grab active:cursor-grabbing'
+              : 'cursor-pointer'
+        }`}
       >
         {occupied ? (
           <>
@@ -390,11 +493,13 @@ export function Paperdoll({
               >
                 {renderSlotTile({
                   item,
+                  slotRef: { container: 'invBody', index: p.slot },
                   slotMetaName: meta?.name ?? p.shortLabel,
                   shortLabel: p.shortLabel,
                   isSelected,
                   compact,
                   tall,
+                  acceptDropBodySlot: p.slot,
                   emptyIcon: renderEmptySlotIcon(p.slot, compact),
                   gridStyle: { width: '100%', height: '100%' },
                   onClick: () => onSelect({ container: 'invBody', index: p.slot }),
@@ -441,6 +546,7 @@ export function Paperdoll({
                       <div key={ws.index} className="h-[74px]">
                         {renderSlotTile({
                           item,
+                          slotRef: { container: 'weaponSwap', index: ws.index },
                           slotMetaName: ws.fullName,
                           shortLabel: `${ws.setLabel} ${ws.handLabel}`,
                           isSelected,

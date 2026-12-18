@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Anvil,
+  ArrowRightLeft,
   ChevronDown,
   ChevronRight,
   Coins,
@@ -40,7 +41,7 @@ import {
 import { ITEM_RARITY_META } from '@/types';
 import type { GameCatalogs, ItemDataEntry } from '@/types/catalog';
 import type { LoadedSave, PkItem } from '@/types/save';
-import type { SelectedItemRef } from '@/types/ui';
+import type { SelectedItemRef, SpawnTargetContainer } from '@/types/ui';
 
 export interface ItemInspectorProps {
   save: LoadedSave;
@@ -51,6 +52,12 @@ export interface ItemInspectorProps {
   onCloneItem: (ref: SelectedItemRef) => void;
   onEquipToSlot: (ref: SelectedItemRef, slotIndex: number) => void;
   onOpenForgeForSlot?: () => void;
+  activeStashPage?: number;
+  onTransferItem?: (
+    ref: SelectedItemRef,
+    target: SpawnTargetContainer,
+    stashPage?: number,
+  ) => void;
 }
 
 const WEAPON_SWAP_SLOT_NAMES = [
@@ -63,8 +70,8 @@ const WEAPON_SWAP_SLOT_NAMES = [
 const MAGICAL_TIER_OPTIONS: ReadonlyArray<{ readonly value: number; readonly label: string }> = [
   { value: ITEM_MAGICAL.NORMAL, label: '0 — Normal' },
   { value: ITEM_MAGICAL.MAGIC, label: '1 — Magic' },
-  { value: ITEM_MAGICAL.RARE, label: '2 — Rare' },
-  { value: ITEM_MAGICAL.UNIQUE_OR_SET, label: '3 — Unique / Set' },
+  { value: ITEM_MAGICAL.RARE, label: '2 — Rare / Unique' },
+  { value: ITEM_MAGICAL.UNIQUE_OR_SET, label: '3 — Set' },
 ];
 
 /** Resolve compatible `InvBody[0..16]` slots from TH4 `ItemDataEntry.iLoc`. */
@@ -161,6 +168,8 @@ export function ItemInspector({
   onCloneItem,
   onEquipToSlot,
   onOpenForgeForSlot,
+  activeStashPage,
+  onTransferItem,
 }: ItemInspectorProps) {
   const item = useMemo(
     () => (selectedRef ? getItemAtRef(save, selectedRef) : null),
@@ -201,6 +210,15 @@ export function ItemInspector({
   const [seedDraft, setSeedDraft] = useState<string>('');
   const [seedError, setSeedError] = useState<string | null>(null);
   const [expandSocketForMisc, setExpandSocketForMisc] = useState<boolean>(false);
+  const [transferStashPage, setTransferStashPage] = useState<number>(() =>
+    clampInt(activeStashPage ?? 0, 0, 99),
+  );
+
+  useEffect(() => {
+    if (activeStashPage !== undefined) {
+      setTransferStashPage(clampInt(activeStashPage, 0, 99));
+    }
+  }, [activeStashPage]);
 
   const refKey = selectedRef
     ? `${selectedRef.container}:${selectedRef.index}:${selectedRef.stashPage ?? ''}`
@@ -532,6 +550,44 @@ export function ItemInspector({
               )}
             </>
           )}
+
+          {/* Decoded TH4 Unique / Set Affix Lines */}
+          {info.affixLines.length > 0 && (
+            <>
+              <hr className="gold-divider my-2.5" />
+              <ul className="space-y-0.5 text-xs leading-snug text-rarity-magic">
+                {info.affixLines.map((line, idx) => (
+                  <li key={`${idx}:${line}`} className="diablo-tooltip-stat">
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          {/* Set Piece-Count Bonus Tiers */}
+          {info.setBonuses && info.setBonuses.length > 0 && (
+            <>
+              <hr className="gold-divider my-2.5" />
+              <div className="space-y-1.5 text-xs">
+                <div className="font-display text-[11px] font-semibold tracking-wider text-rarity-set uppercase">
+                  Set Bonuses
+                </div>
+                {info.setBonuses.map((tier) => (
+                  <div key={tier.pieces} className="space-y-0.5">
+                    <div className="font-mono text-[10px] font-semibold text-rarity-set/85">
+                      ({tier.pieces}) Set:
+                    </div>
+                    <ul className="space-y-0.5 pl-2 text-[11px] leading-snug text-rarity-set">
+                      {tier.lines.map((line, idx) => (
+                        <li key={`${tier.pieces}:${idx}:${line}`}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </div>
 
         {/* Quick Action Bar: Equip to Slot, Clone, Delete */}
@@ -603,6 +659,111 @@ export function ItemInspector({
             Delete
           </button>
         </div>
+
+        {/* 1-Click Cross-Container Transfer Bar */}
+        {onTransferItem && (() => {
+          const canSendToBelt =
+            selectedRef.container !== 'spdList' &&
+            info.w === 1 &&
+            info.h === 1 &&
+            (info.isGold ||
+              info.isGem ||
+              Boolean(baseItem?.usable) ||
+              baseItem?.iClass === 3 ||
+              baseItem?.iType === 18);
+          const alreadyOnSelectedSharedPage =
+            selectedRef.container === 'sharedStash' &&
+            (selectedRef.stashPage ?? 0) === transferStashPage;
+
+          return (
+            <div className="rounded-md border border-gold-dim/30 bg-stone-elevated/45 px-3 py-2.5">
+              <div className="mb-2 flex items-center gap-1.5 font-mono text-[10px] tracking-wider text-ash uppercase">
+                <ArrowRightLeft className="h-3 w-3 text-gold" aria-hidden="true" />
+                <span>Move To Container</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedRef.container !== 'invList' && (
+                  <button
+                    type="button"
+                    onClick={() => onTransferItem(selectedRef, 'invList')}
+                    className="btn-stone rounded px-2.5 py-1 text-[11px] uppercase"
+                    title="Transfer item to Backpack (10×7)"
+                  >
+                    Backpack
+                  </button>
+                )}
+
+                {selectedRef.container !== 'personalStash' && (
+                  <button
+                    type="button"
+                    onClick={() => onTransferItem(selectedRef, 'personalStash')}
+                    className="btn-stone rounded px-2.5 py-1 text-[11px] uppercase"
+                    title="Transfer item to Personal Stash (10×5)"
+                  >
+                    Personal Stash
+                  </button>
+                )}
+
+                {selectedRef.container !== 'sigilList' && (
+                  <button
+                    type="button"
+                    onClick={() => onTransferItem(selectedRef, 'sigilList')}
+                    className={`rounded px-2.5 py-1 text-[11px] uppercase ${
+                      info.isSigil
+                        ? 'btn-gold'
+                        : 'btn-stone'
+                    }`}
+                    title="Transfer item to Sigil Bag (10×7)"
+                  >
+                    Sigil Bag
+                  </button>
+                )}
+
+                {canSendToBelt && (
+                  <button
+                    type="button"
+                    onClick={() => onTransferItem(selectedRef, 'spdList')}
+                    className="btn-stone rounded px-2.5 py-1 text-[11px] uppercase"
+                    title="Transfer 1×1 item to Belt Quick-Slot"
+                  >
+                    Belt
+                  </button>
+                )}
+
+                {/* Shared Stash Page Selector + 1-Click Transfer */}
+                <div className="inline-flex items-center gap-1 rounded border border-gold-dim/30 bg-stone-recessed p-0.5">
+                  <select
+                    aria-label="Target Shared Stash Tab"
+                    value={String(transferStashPage)}
+                    onChange={(e) =>
+                      setTransferStashPage(clampInt(Number(e.target.value), 0, 99))
+                    }
+                    className="bg-transparent px-1.5 py-0.5 font-mono text-[11px] text-parchment focus:outline-none cursor-pointer"
+                  >
+                    {Array.from({ length: 100 }, (_, i) => (
+                      <option key={i} value={String(i)} className="bg-obsidian text-parchment">
+                        Tab #{i + 1}
+                      </option>
+                    ))}
+                  </select>
+                  {!alreadyOnSelectedSharedPage && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onTransferItem(selectedRef, 'sharedStash', transferStashPage)
+                      }
+                      className="btn-stone rounded px-2 py-0.5 text-[11px] uppercase"
+                      title={`Transfer item to Shared Stash Tab #${transferStashPage + 1}`}
+                    >
+                      Shared #{transferStashPage + 1}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Editable Properties Grid */}
         <div className="stone-card rounded-md p-4">

@@ -92,6 +92,25 @@ export interface SyncGoldResult {
   readonly truncated: boolean;
 }
 
+export interface GridSortKey {
+  readonly w: number;
+  readonly h: number;
+  readonly priority: number;
+  readonly name: string;
+}
+
+export interface AutoSortGridOptions {
+  /** Fixed backing array length (e.g. 70 for `InvList` / `SigilList`). Omit for dynamic stash arrays. */
+  readonly fixedCapacity?: number;
+  /** Active item count cap (e.g. `hero.numInv` / `hero.numSigils`). */
+  readonly activeCount?: number;
+}
+
+export interface AutoSortGridResult {
+  readonly sorted: boolean;
+  readonly numItems: number;
+}
+
 /** Signed 32-bit max (`PlayerStruct._pGold` is `int32` at `+0x11B`). */
 export const MAX_SAFE_HERO_GOLD = 0x7fffffff;
 
@@ -724,4 +743,97 @@ export function syncGoldPiles(hero: HeroData, targetGold: number): SyncGoldResul
     pilesRemoved,
     truncated,
   };
+}
+
+/**
+ * Deterministically auto-sort and tightly repack all active items in a 2D TH4 grid container.
+ *
+ * Sort order (largest items first for minimal fragmentation):
+ * `h` desc → `w * h` desc → `w` desc → `priority` asc → `name.localeCompare` asc.
+ *
+ * **Atomic**: builds the repacked layout in a temporary grid first; if ANY item cannot fit,
+ * returns `{ sorted: false, numItems }` WITHOUT mutating `items` or `grid`.
+ */
+export function autoSortGrid(
+  items: PkItem[],
+  grid: number[],
+  cols: number,
+  rows: number,
+  getSortKey: (item: PkItem) => GridSortKey,
+  opts?: AutoSortGridOptions,
+): AutoSortGridResult {
+  const scanLimit =
+    opts?.activeCount !== undefined
+      ? Math.min(Math.max(0, opts.activeCount), items.length)
+      : items.length;
+
+  interface SortableEntry {
+    readonly item: PkItem;
+    readonly w: number;
+    readonly h: number;
+    readonly priority: number;
+    readonly name: string;
+    readonly origIndex: number;
+  }
+
+  const entries: SortableEntry[] = [];
+  for (let i = 0; i < scanLimit; i++) {
+    const item = items[i];
+    if (!item || isEmptyPkItem(item)) {
+      continue;
+    }
+    const key = getSortKey(item);
+    entries.push({
+      item,
+      w: Math.max(1, Math.trunc(key.w)),
+      h: Math.max(1, Math.trunc(key.h)),
+      priority: key.priority,
+      name: key.name,
+      origIndex: i,
+    });
+  }
+
+  entries.sort((a, b) => {
+    if (b.h !== a.h) return b.h - a.h;
+    const areaDiff = b.w * b.h - a.w * a.h;
+    if (areaDiff !== 0) return areaDiff;
+    if (b.w !== a.w) return b.w - a.w;
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    const nameDiff = a.name.localeCompare(b.name);
+    if (nameDiff !== 0) return nameDiff;
+    return a.origIndex - b.origIndex;
+  });
+
+  const totalCells = cols * rows;
+  const tempGrid = new Array<number>(totalCells).fill(0);
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    const slot = findFirstFreeSlot(tempGrid, cols, rows, entry.w, entry.h);
+    if (!slot) {
+      // Atomic rollback: leave original `items` and `grid` untouched
+      return { sorted: false, numItems: entries.length };
+    }
+    placeItemInGrid(tempGrid, cols, rows, i + 1, slot.col, slot.row, entry.w, entry.h);
+  }
+
+  // Commit sorted grid and compacted items
+  grid.length = totalCells;
+  for (let i = 0; i < totalCells; i++) {
+    grid[i] = tempGrid[i]!;
+  }
+
+  if (opts?.fixedCapacity !== undefined) {
+    items.length = opts.fixedCapacity;
+    for (let i = 0; i < opts.fixedCapacity; i++) {
+      items[i] = i < entries.length ? entries[i]!.item : createEmptyPkItem();
+    }
+  } else {
+    items.length = entries.length;
+    for (let i = 0; i < entries.length; i++) {
+      items[i] = entries[i]!.item;
+    }
+  }
+
+  return { sorted: true, numItems: entries.length };
 }

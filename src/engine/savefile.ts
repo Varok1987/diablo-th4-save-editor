@@ -16,11 +16,12 @@ import type {
   SharedStashPage,
   WeaponSwapData,
 } from '../types/save';
-import type { SelectedItemRef, SpawnTargetContainer } from '../types/ui';
+import type { ItemDisplayInfo, SelectedItemRef, SpawnTargetContainer } from '../types/ui';
 import { getItemGridSize } from './catalog';
 import { codecDecode, codecEncode } from './codec';
 import {
   addItemToListAndGrid,
+  autoSortGrid,
   canPlaceInGrid,
   getItemFootprintInGrid,
   GRID_SPECS,
@@ -29,7 +30,9 @@ import {
   rebuildGridValidation,
   removeItemFromGrid,
   removeItemFromListAndGrid,
+  type GridSortKey,
 } from './grid';
+import { describeItem } from './itemDisplay';
 import {
   cloneHero,
   HERO_MAGIC_U32_LE,
@@ -127,6 +130,26 @@ export interface SpawnItemResult {
 export interface MoveItemResult {
   readonly save: LoadedSave;
   readonly moved: boolean;
+}
+
+export interface TransferItemResult {
+  readonly save: LoadedSave;
+  readonly transferred: boolean;
+  readonly ref: SelectedItemRef | null;
+  readonly error?: string;
+}
+
+export interface DragPlaceResult {
+  readonly save: LoadedSave;
+  readonly moved: boolean;
+  readonly ref: SelectedItemRef | null;
+  readonly error?: string;
+}
+
+export interface AutoSortSaveResult {
+  readonly save: LoadedSave;
+  readonly sorted: boolean;
+  readonly error?: string;
 }
 
 function inferStashStreamName(heroStreamName: string): string {
@@ -970,4 +993,525 @@ export function cloneItemAtRef(
     ref.container === 'invBody' || ref.container === 'weaponSwap' ? 'invList' : ref.container;
 
   return spawnItemIntoSave(save, target, copy, catalogs, ref.stashPage ?? 0);
+}
+
+/**
+ * Atomically transfer an item from `fromRef` (any container) into the first free slot of `target`
+ * (`invList`, `sigilList`, `personalStash`, `sharedStash`, or `spdList`).
+ *
+ * Rolls back cleanly (returning original `save` untouched) if source is empty, target matches source,
+ * or destination has no free space. Automatically synchronizes `hero.gold` when transferring gold piles.
+ */
+export function transferItemBetweenContainers(
+  save: LoadedSave,
+  fromRef: SelectedItemRef,
+  target: SpawnTargetContainer,
+  catalogs: GameCatalogs | null,
+  targetStashPage = 0,
+): TransferItemResult {
+  if (
+    fromRef.container === target &&
+    (target !== 'sharedStash' || (fromRef.stashPage ?? 0) === targetStashPage)
+  ) {
+    return {
+      save,
+      transferred: false,
+      ref: null,
+      error: 'Source and destination container are the same.',
+    };
+  }
+
+  const sourceItem = getItemAtRef(save, fromRef);
+  if (!sourceItem || isEmptyPkItem(sourceItem)) {
+    return {
+      save,
+      transferred: false,
+      ref: null,
+      error: 'Source slot is empty.',
+    };
+  }
+
+  const spawned = spawnItemIntoSave(
+    save,
+    target,
+    clonePkItem(sourceItem),
+    catalogs,
+    targetStashPage,
+  );
+  if (!spawned.placed || !spawned.ref) {
+    return {
+      save,
+      transferred: false,
+      ref: null,
+      error: spawned.error ?? 'Destination container is full.',
+    };
+  }
+
+  const finalSave = deleteItemAtRef(spawned.save, fromRef);
+  return {
+    save: finalSave,
+    transferred: true,
+    ref: spawned.ref,
+  };
+}
+
+function resolveDraggedItemSize(
+  save: LoadedSave,
+  fromRef: SelectedItemRef,
+  sourceItem: PkItem,
+  catalogs: GameCatalogs | null,
+): { w: number; h: number } {
+  if (catalogs) {
+    return getItemGridSize(sourceItem, catalogs);
+  }
+  const itemId = fromRef.index + 1;
+  switch (fromRef.container) {
+    case 'invList': {
+      const fp = getItemFootprintInGrid(
+        save.hero.invGrid,
+        GRID_SPECS.inv.cols,
+        GRID_SPECS.inv.rows,
+        itemId,
+      );
+      return fp ? { w: fp.w, h: fp.h } : { w: 1, h: 1 };
+    }
+    case 'sigilList': {
+      const fp = getItemFootprintInGrid(
+        save.hero.sigilGrid,
+        GRID_SPECS.sigil.cols,
+        GRID_SPECS.sigil.rows,
+        itemId,
+      );
+      return fp ? { w: fp.w, h: fp.h } : { w: 1, h: 1 };
+    }
+    case 'personalStash': {
+      const fp = save.personalStash
+        ? getItemFootprintInGrid(
+            save.personalStash.grid,
+            GRID_SPECS.personalStash.cols,
+            GRID_SPECS.personalStash.rows,
+            itemId,
+          )
+        : null;
+      return fp ? { w: fp.w, h: fp.h } : { w: 1, h: 1 };
+    }
+    case 'sharedStash': {
+      const page = save.sharedStash?.pages[fromRef.stashPage ?? 0];
+      const fp = page
+        ? getItemFootprintInGrid(
+            page.grid,
+            GRID_SPECS.sharedStashPage.cols,
+            GRID_SPECS.sharedStashPage.rows,
+            itemId,
+          )
+        : null;
+      return fp ? { w: fp.w, h: fp.h } : { w: 1, h: 1 };
+    }
+    default:
+      return { w: 1, h: 1 };
+  }
+}
+
+/**
+ * Place a dragged item from `fromRef` onto exact top-left cell `(destCol, destRow)` in `destContainer`.
+ * - Same container (+ same stash page): delegates to `moveItemInGridContainer` (allowing self-overlap).
+ * - Cross-container (e.g. Paperdoll / Belt / Personal Stash / Shared Stash -> exact grid cell):
+ *   atomically validates `canPlaceInGrid` at `(destCol, destRow)`, inserts with bottom-left `+id`
+ *   anchor, removes from `fromRef`, and syncs `hero.gold`.
+ */
+export function placeDraggedItemInContainer(
+  save: LoadedSave,
+  fromRef: SelectedItemRef,
+  destContainer: GridContainerKind,
+  destCol: number,
+  destRow: number,
+  catalogs: GameCatalogs | null,
+  destStashPage = 0,
+): DragPlaceResult {
+  const isSameContainer =
+    fromRef.container === destContainer &&
+    (destContainer !== 'sharedStash' || (fromRef.stashPage ?? 0) === destStashPage);
+
+  if (isSameContainer) {
+    const movedRes = moveItemInGridContainer(
+      save,
+      destContainer,
+      fromRef.index,
+      destCol,
+      destRow,
+      catalogs,
+      destStashPage,
+    );
+    if (!movedRes.moved) {
+      return {
+        save,
+        moved: false,
+        ref: null,
+        error: 'Target cells are occupied or out of bounds.',
+      };
+    }
+    return {
+      save: movedRes.save,
+      moved: true,
+      ref: fromRef,
+    };
+  }
+
+  const sourceItem = getItemAtRef(save, fromRef);
+  if (!sourceItem || isEmptyPkItem(sourceItem)) {
+    return {
+      save,
+      moved: false,
+      ref: null,
+      error: 'Source slot is empty.',
+    };
+  }
+
+  const { w, h } = resolveDraggedItemSize(save, fromRef, sourceItem, catalogs);
+  const itemCopy = clonePkItem(sourceItem);
+  let afterInsert: LoadedSave;
+  let newRef: SelectedItemRef;
+
+  switch (destContainer) {
+    case 'invList': {
+      const { cols, rows, maxItems } = GRID_SPECS.inv;
+      if (
+        save.hero.numInv >= maxItems ||
+        !canPlaceInGrid(save.hero.invGrid, cols, rows, destCol, destRow, w, h)
+      ) {
+        return {
+          save,
+          moved: false,
+          ref: null,
+          error: 'Target cells are occupied or out of bounds.',
+        };
+      }
+      const hero = cloneHero(save.hero);
+      const res = addItemToListAndGrid(hero.invList, hero.invGrid, cols, rows, itemCopy, w, h, {
+        preferredPos: { col: destCol, row: destRow },
+        fixedCapacity: maxItems,
+        currentCount: hero.numInv,
+      });
+      if (!res.placed) {
+        return {
+          save,
+          moved: false,
+          ref: null,
+          error: 'Target cells are occupied or out of bounds.',
+        };
+      }
+      hero.numInv = res.newCount;
+      if (isGoldPkItem(itemCopy)) {
+        recalculateHeroGoldFromPiles(hero);
+      }
+      afterInsert = { ...save, hero };
+      newRef = { container: 'invList', index: res.listIndex };
+      break;
+    }
+
+    case 'sigilList': {
+      const { cols, rows, maxItems } = GRID_SPECS.sigil;
+      if (
+        save.hero.numSigils >= maxItems ||
+        !canPlaceInGrid(save.hero.sigilGrid, cols, rows, destCol, destRow, w, h)
+      ) {
+        return {
+          save,
+          moved: false,
+          ref: null,
+          error: 'Target cells are occupied or out of bounds.',
+        };
+      }
+      const hero = cloneHero(save.hero);
+      const res = addItemToListAndGrid(
+        hero.sigilList,
+        hero.sigilGrid,
+        cols,
+        rows,
+        itemCopy,
+        w,
+        h,
+        {
+          preferredPos: { col: destCol, row: destRow },
+          fixedCapacity: maxItems,
+          currentCount: hero.numSigils,
+        },
+      );
+      if (!res.placed) {
+        return {
+          save,
+          moved: false,
+          ref: null,
+          error: 'Target cells are occupied or out of bounds.',
+        };
+      }
+      hero.numSigils = res.newCount;
+      afterInsert = { ...save, hero };
+      newRef = { container: 'sigilList', index: res.listIndex };
+      break;
+    }
+
+    case 'personalStash': {
+      const { cols, rows, maxItems } = GRID_SPECS.personalStash;
+      const baseStash = save.personalStash ?? createEmptyPersonalStash();
+      if (
+        baseStash.items.length >= maxItems ||
+        !canPlaceInGrid(baseStash.grid, cols, rows, destCol, destRow, w, h)
+      ) {
+        return {
+          save,
+          moved: false,
+          ref: null,
+          error: 'Target cells are occupied or out of bounds.',
+        };
+      }
+      const personalStash = clonePersonalStash(baseStash);
+      const res = addItemToListAndGrid(
+        personalStash.items,
+        personalStash.grid,
+        cols,
+        rows,
+        itemCopy,
+        w,
+        h,
+        { preferredPos: { col: destCol, row: destRow } },
+      );
+      if (!res.placed) {
+        return {
+          save,
+          moved: false,
+          ref: null,
+          error: 'Target cells are occupied or out of bounds.',
+        };
+      }
+      afterInsert = { ...save, personalStash };
+      newRef = { container: 'personalStash', index: res.listIndex };
+      break;
+    }
+
+    case 'sharedStash': {
+      if (destStashPage < 0 || destStashPage >= SHARED_STASH_PAGE_COUNT) {
+        return {
+          save,
+          moved: false,
+          ref: null,
+          error: `Invalid Shared Stash page ${destStashPage} (expected 0..${SHARED_STASH_PAGE_COUNT - 1}).`,
+        };
+      }
+      const { cols, rows, maxItems } = GRID_SPECS.sharedStashPage;
+      const baseStash = save.sharedStash ?? createEmptySharedStash();
+      const origPage = baseStash.pages[destStashPage]!;
+      if (
+        origPage.items.length >= maxItems ||
+        !canPlaceInGrid(origPage.grid, cols, rows, destCol, destRow, w, h)
+      ) {
+        return {
+          save,
+          moved: false,
+          ref: null,
+          error: 'Target cells are occupied or out of bounds.',
+        };
+      }
+      const pages = [...baseStash.pages];
+      const nextPage = cloneSharedStashPage(origPage);
+      const res = addItemToListAndGrid(
+        nextPage.items,
+        nextPage.grid,
+        cols,
+        rows,
+        itemCopy,
+        w,
+        h,
+        { preferredPos: { col: destCol, row: destRow } },
+      );
+      if (!res.placed) {
+        return {
+          save,
+          moved: false,
+          ref: null,
+          error: 'Target cells are occupied or out of bounds.',
+        };
+      }
+      pages[destStashPage] = nextPage;
+      const stashStreamName = save.stashStreamName ?? inferStashStreamName(save.heroStreamName);
+      afterInsert = {
+        ...save,
+        stashStreamName,
+        sharedStash: { ...baseStash, pages },
+      };
+      newRef = { container: 'sharedStash', index: res.listIndex, stashPage: destStashPage };
+      break;
+    }
+
+    default:
+      return {
+        save,
+        moved: false,
+        ref: null,
+        error: 'Unsupported destination container.',
+      };
+  }
+
+  const finalSave = deleteItemAtRef(afterInsert, fromRef);
+  return {
+    save: finalSave,
+    moved: true,
+    ref: newRef,
+  };
+}
+
+/** Rarity priority order for auto-sort: Set → Unique → Rare → Magic → Crafted → Normal → Sigil → Gem → Gold. */
+function getAutoSortPriority(info: ItemDisplayInfo): number {
+  if (info.isGold) return 8;
+  if (info.isGem) return 7;
+  if (info.isSigil) return 6;
+  if (info.isSet) return 0;
+  if (info.isUnique) return 1;
+  if (info.isCrafted) return 4;
+  if (info.rarity === 'rare') return 2;
+  if (info.rarity === 'magic') return 3;
+  return 5;
+}
+
+function makeSortKeyResolver(
+  items: readonly PkItem[],
+  grid: readonly number[],
+  cols: number,
+  rows: number,
+  activeCount: number,
+  catalogs: GameCatalogs | null,
+): (item: PkItem) => GridSortKey {
+  const fallbackSizes = new Map<PkItem, { w: number; h: number }>();
+  if (!catalogs) {
+    for (let i = 0; i < activeCount; i++) {
+      const it = items[i];
+      if (!it || isEmptyPkItem(it)) continue;
+      const fp = getItemFootprintInGrid(grid, cols, rows, i + 1);
+      if (fp) {
+        fallbackSizes.set(it, { w: fp.w, h: fp.h });
+      }
+    }
+  }
+
+  return (item: PkItem): GridSortKey => {
+    const info = describeItem(item, catalogs);
+    const size = catalogs
+      ? getItemGridSize(item, catalogs)
+      : (fallbackSizes.get(item) ?? { w: info.w, h: info.h });
+    return {
+      w: size.w,
+      h: size.h,
+      priority: getAutoSortPriority(info),
+      name: info.name,
+    };
+  };
+}
+
+/**
+ * Immutably auto-sort and tightly repack all items in a grid container
+ * (`invList`, `sigilList`, `personalStash`, or `sharedStash` page) using exact TH4
+ * bottom-left `+id` anchors and rarity priority (`Set → Unique → Rare → Magic → Crafted → Normal → Sigil → Gem → Gold`).
+ */
+export function autoSortSaveContainer(
+  save: LoadedSave,
+  container: GridContainerKind,
+  catalogs: GameCatalogs | null,
+  stashPage = 0,
+): AutoSortSaveResult {
+  switch (container) {
+    case 'invList': {
+      const hero = cloneHero(save.hero);
+      const { cols, rows, maxItems } = GRID_SPECS.inv;
+      const getKey = makeSortKeyResolver(hero.invList, hero.invGrid, cols, rows, hero.numInv, catalogs);
+      const res = autoSortGrid(hero.invList, hero.invGrid, cols, rows, getKey, {
+        fixedCapacity: maxItems,
+        activeCount: hero.numInv,
+      });
+      if (!res.sorted) {
+        return { save, sorted: false, error: 'Could not repack all Backpack items cleanly.' };
+      }
+      hero.numInv = res.numItems;
+      return { save: { ...save, hero }, sorted: true };
+    }
+
+    case 'sigilList': {
+      const hero = cloneHero(save.hero);
+      const { cols, rows, maxItems } = GRID_SPECS.sigil;
+      const getKey = makeSortKeyResolver(
+        hero.sigilList,
+        hero.sigilGrid,
+        cols,
+        rows,
+        hero.numSigils,
+        catalogs,
+      );
+      const res = autoSortGrid(hero.sigilList, hero.sigilGrid, cols, rows, getKey, {
+        fixedCapacity: maxItems,
+        activeCount: hero.numSigils,
+      });
+      if (!res.sorted) {
+        return { save, sorted: false, error: 'Could not repack all Sigil Bag items cleanly.' };
+      }
+      hero.numSigils = res.numItems;
+      return { save: { ...save, hero }, sorted: true };
+    }
+
+    case 'personalStash': {
+      if (!save.personalStash) {
+        return { save, sorted: false, error: 'Personal Stash is not present in this save.' };
+      }
+      const personalStash = clonePersonalStash(save.personalStash);
+      const { cols, rows } = GRID_SPECS.personalStash;
+      const getKey = makeSortKeyResolver(
+        personalStash.items,
+        personalStash.grid,
+        cols,
+        rows,
+        personalStash.items.length,
+        catalogs,
+      );
+      const res = autoSortGrid(personalStash.items, personalStash.grid, cols, rows, getKey);
+      if (!res.sorted) {
+        return { save, sorted: false, error: 'Could not repack all Personal Stash items cleanly.' };
+      }
+      return { save: { ...save, personalStash }, sorted: true };
+    }
+
+    case 'sharedStash': {
+      if (!save.sharedStash || stashPage < 0 || stashPage >= SHARED_STASH_PAGE_COUNT) {
+        return { save, sorted: false, error: `Shared Stash tab ${stashPage + 1} is not available.` };
+      }
+      const origPage = save.sharedStash.pages[stashPage]!;
+      const nextPage = cloneSharedStashPage(origPage);
+      const { cols, rows } = GRID_SPECS.sharedStashPage;
+      const getKey = makeSortKeyResolver(
+        nextPage.items,
+        nextPage.grid,
+        cols,
+        rows,
+        nextPage.items.length,
+        catalogs,
+      );
+      const res = autoSortGrid(nextPage.items, nextPage.grid, cols, rows, getKey);
+      if (!res.sorted) {
+        return {
+          save,
+          sorted: false,
+          error: `Could not repack all items on Shared Stash tab ${stashPage + 1}.`,
+        };
+      }
+      const pages = [...save.sharedStash.pages];
+      pages[stashPage] = nextPage;
+      return {
+        save: {
+          ...save,
+          sharedStash: { ...save.sharedStash, pages },
+        },
+        sorted: true,
+      };
+    }
+
+    default:
+      return { save, sorted: false, error: 'Unsupported container for auto-sort.' };
+  }
 }

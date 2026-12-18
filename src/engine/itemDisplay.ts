@@ -158,6 +158,7 @@ export function describeItem(item: PkItem, catalogs: GameCatalogs | null): ItemD
       socketedGems: EMPTY_SOCKET_GEMS,
       categoryLabel: 'Empty',
       shortCode: '---',
+      affixLines: [],
     };
   }
 
@@ -318,5 +319,7 @@ export function describeItem(item: PkItem, catalogs: GameCatalogs | null): ItemD
     socketedGems,
     categoryLabel: category.label,
     shortCode: category.shortCode,
+    affixLines: unique?.affixes ?? [],
+    setBonuses: setEntry?.bonuses,
   };
 }
