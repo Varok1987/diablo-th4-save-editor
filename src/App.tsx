@@ -18,6 +18,7 @@ import {
   ItemInspector,
   ItemSpawner,
   SpriteProvider,
+  VisitorCounter,
   type DropZoneCatalogStats,
 } from '@/components';
 import {
@@ -777,6 +778,7 @@ export function App() {
           >
             Companion Cheat Table
           </a>
+          <VisitorCounter />
         </div>
       </footer>
 

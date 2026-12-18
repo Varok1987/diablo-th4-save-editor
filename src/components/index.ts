@@ -39,3 +39,4 @@ export {
   type SpriteContextValue,
   type SpriteProviderProps,
 } from './ItemSprite';
+export { VisitorCounter, type VisitorCounts } from './VisitorCounter';
