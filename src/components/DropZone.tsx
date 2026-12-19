@@ -8,6 +8,7 @@ import {
   FolderSearch,
   Loader2,
   ShieldCheck,
+  Sparkles,
   Upload,
 } from 'lucide-react';
 
@@ -20,7 +21,9 @@ export interface DropZoneCatalogStats {
 
 export interface DropZoneProps {
   onFileSelected: (file: File) => void;
+  onLoadSample?: () => void;
   isLoading: boolean;
+  isLoadingSample?: boolean;
   error: string | null;
   catalogReady: boolean;
   catalogStats?: DropZoneCatalogStats;
@@ -30,7 +33,9 @@ const SAVE_ACCEPT = '.ssv,.msv,.csv,.ksv,.osv,.dsv,.rsv,.fsv,.ddsv,.mcsv,.fpsv,*
 
 export function DropZone({
   onFileSelected,
+  onLoadSample,
   isLoading,
+  isLoadingSample = false,
   error,
   catalogReady,
   catalogStats,
@@ -38,12 +43,13 @@ export function DropZone({
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
   const [isDragActive, setIsDragActive] = useState(false);
+  const busy = isLoading || isLoadingSample;
 
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     dragDepthRef.current += 1;
-    if (!isLoading) {
+    if (!busy) {
       setIsDragActive(true);
     }
   };
@@ -51,7 +57,7 @@ export function DropZone({
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!isLoading) {
+    if (!busy) {
       e.dataTransfer.dropEffect = 'copy';
     }
   };
@@ -70,7 +76,7 @@ export function DropZone({
     e.stopPropagation();
     dragDepthRef.current = 0;
     setIsDragActive(false);
-    if (isLoading) return;
+    if (busy) return;
 
     const file = e.dataTransfer.files?.[0];
     if (file) {
@@ -87,7 +93,7 @@ export function DropZone({
   };
 
   const triggerBrowse = () => {
-    if (!isLoading) {
+    if (!busy) {
       inputRef.current?.click();
     }
   };
@@ -159,7 +165,7 @@ export function DropZone({
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
           className={`stone-inset group relative flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed px-6 py-12 text-center transition-all duration-150 ${
-            isLoading
+            busy
               ? 'cursor-wait border-gold/55 bg-stone-elevated/40'
               : isDragActive
                 ? 'border-gold-bright bg-stone-elevated/70 shadow-[var(--shadow-gold-glow)]'
@@ -182,17 +188,19 @@ export function DropZone({
                 : 'border-gold-dim/55 bg-stone-elevated text-gold group-hover:border-gold group-hover:text-gold-bright'
             }`}
           >
-            {isLoading ? (
+            {busy ? (
               <Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" />
             ) : (
               <Upload className="h-6 w-6" aria-hidden="true" />
             )}
           </div>
 
-          {isLoading ? (
+          {busy ? (
             <>
               <h2 className="text-lg font-semibold text-gold-bright">
-                Unsealing Sanctuary Archive...
+                {isLoadingSample
+                  ? 'Summoning Sample Hero...'
+                  : 'Unsealing Sanctuary Archive...'}
               </h2>
               <p className="mt-1.5 text-sm text-ash">
                 Decrypting MPQ v1 tables, exploding PKWARE sectors, and verifying D1 SHA-0
@@ -216,17 +224,42 @@ export function DropZone({
                 <span className="font-mono text-parchment">.rsv</span> and other TH4 mode archives.
               </p>
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  triggerBrowse();
-                }}
-                className="btn-gold mt-6 rounded px-6 py-2.5 text-xs uppercase"
-              >
-                <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                Browse Save File
-              </button>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerBrowse();
+                  }}
+                  className="btn-gold rounded px-6 py-2.5 text-xs uppercase"
+                >
+                  <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                  Browse Save File
+                </button>
+
+                {onLoadSample && (
+                  <button
+                    type="button"
+                    disabled={!catalogReady}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onLoadSample();
+                    }}
+                    className="btn-stone rounded border-gold-dim/75 px-5 py-2.5 text-xs uppercase disabled:cursor-not-allowed disabled:opacity-50"
+                    title="Explore the editor immediately with a Lv. 50 Templar loaded with Uniques, Midas' Finery Set, and 6-socket Grade X Gems"
+                  >
+                    <Sparkles className="h-4 w-4 text-gold-bright" aria-hidden="true" />
+                    Try Sample Hero
+                  </button>
+                )}
+              </div>
+
+              {onLoadSample && (
+                <p className="mt-3 font-mono text-[11px] text-rune">
+                  No save handy? Explore <span className="text-gold-bright">Aurelius</span> (Lv. 50
+                  Templar · Uniques, Sets &amp; 6-Socket Gems)
+                </p>
+              )}
             </>
           )}
         </div>

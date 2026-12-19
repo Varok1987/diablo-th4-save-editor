@@ -35,6 +35,7 @@ export interface HeaderBarProps {
   onCloseSave: () => void;
   sanitizerSafe: boolean;
   sanitizerErrorCount: number;
+  isSampleSave?: boolean;
 }
 
 const SAVE_ACCEPT = '.ssv,.msv,.csv,.ksv,.osv,.dsv,.rsv,.fsv,.ddsv,.mcsv,.fpsv,*/*';
@@ -64,6 +65,7 @@ export function HeaderBar({
   onCloseSave,
   sanitizerSafe,
   sanitizerErrorCount,
+  isSampleSave = false,
 }: HeaderBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -137,6 +139,14 @@ export function HeaderBar({
                 >
                   {save.fileName}
                 </span>
+                {isSampleSave && (
+                  <span
+                    className="inline-flex items-center rounded border border-gold/55 bg-gold/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-gold-bright uppercase"
+                    title="Exploring the built-in Lv. 50 Templar sample save — click Open Save anytime to load your own .ssv"
+                  >
+                    Demo
+                  </span>
+                )}
                 {dirty && (
                   <span
                     className="inline-flex items-center gap-1 rounded border border-rarity-rare/50 bg-rarity-rare/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-rarity-rare uppercase"

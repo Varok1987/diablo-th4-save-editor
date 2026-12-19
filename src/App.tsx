@@ -128,6 +128,8 @@ export function App() {
   const [stripSpSession, setStripSpSession] = useState<boolean>(true);
   const [dirty, setDirty] = useState<boolean>(false);
   const [loadingFile, setLoadingFile] = useState<boolean>(false);
+  const [loadingSample, setLoadingSample] = useState<boolean>(false);
+  const [isSampleSave, setIsSampleSave] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
@@ -226,6 +228,7 @@ export function App() {
         );
 
         setSave(loaded);
+        setIsSampleSave(false);
         setActiveTab('character');
         setSelectedRef(null);
         setActiveStashPage(initialPage);
@@ -250,8 +253,48 @@ export function App() {
     [pushToast],
   );
 
+  const handleLoadSample = useCallback(async () => {
+    setLoadingSample(true);
+    setLoadError(null);
+    try {
+      const base = import.meta.env.BASE_URL || './';
+      const sampleUrl = `${base.replace(/\/+$/, '')}/samples/sample_hero.ssv`;
+      const resp = await fetch(sampleUrl);
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} while loading sample hero archive.`);
+      }
+      const buffer = await resp.arrayBuffer();
+      const loaded = loadSaveArchive(buffer, 'sample_hero.ssv');
+      const initialPage = Math.max(
+        0,
+        Math.min(99, loaded.additionalHeroData?.currentStashTab ?? 0),
+      );
+
+      setSave(loaded);
+      setIsSampleSave(true);
+      setActiveTab('inventory');
+      setSelectedRef({ container: 'invBody', index: 4 });
+      setActiveStashPage(initialPage);
+      setStripSpSession(loaded.hasSpSessionStreams);
+      setDirty(false);
+
+      pushToast(
+        'info',
+        `Loaded Sample Hero ${loaded.hero.name} (Lv. ${loaded.hero.level} Templar) — explore freely or click Open Save for your own .ssv.`,
+      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Unable to load built-in sample hero archive.';
+      setLoadError(msg);
+      pushToast('error', `Failed to load sample hero: ${msg}`);
+    } finally {
+      setLoadingSample(false);
+    }
+  }, [pushToast]);
+
   const handleCloseSave = useCallback(() => {
     setSave(null);
+    setIsSampleSave(false);
     setSelectedRef(null);
     setDirty(false);
     setLoadError(null);
@@ -606,7 +649,9 @@ export function App() {
         <main className="flex flex-1 flex-col justify-center">
           <DropZone
             onFileSelected={handleOpenFile}
+            onLoadSample={handleLoadSample}
             isLoading={loadingFile}
+            isLoadingSample={loadingSample}
             error={loadError ?? catalogError}
             catalogReady={catalogReady}
             catalogStats={catalogStats}
@@ -630,6 +675,7 @@ export function App() {
             onCloseSave={handleCloseSave}
             sanitizerSafe={sanitizerReport?.safe ?? true}
             sanitizerErrorCount={sanitizerErrorCount}
+            isSampleSave={isSampleSave}
           />
 
           <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">

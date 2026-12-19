@@ -607,4 +607,47 @@ describe('End-to-end TH4 .ssv Save Engine integration', () => {
     expect(blocked.save).toBe(save);
     expect(blocked.save.personalStash!.items).toHaveLength(1);
   });
+
+  it('loads the built-in public/samples/sample_hero.ssv cleanly with 0 sanitizer issues, 10 equipped Uniques, and Midas Finery Set', () => {
+    const samplePath = resolve(ROOT, 'public/samples/sample_hero.ssv');
+    const sampleBytes = new Uint8Array(readFileSync(samplePath));
+    const loaded = loadSaveArchive(sampleBytes, 'sample_hero.ssv');
+
+    expect(loaded.hero.name).toBe('Aurelius');
+    expect(loaded.hero.level).toBe(50);
+    expect(loaded.hero.pClass).toBe(0);
+    expect(loaded.hero.pSubClass1).toBe(3); // Templar
+    expect(loaded.hero.gold).toBe(50_000_000);
+    expect(loaded.hasSpSessionStreams).toBe(false);
+    expect(loaded.additionalHeroData?.unlockedStashTabs).toBe(100);
+
+    // Must pass CheckStatsSanitizer with 0 errors and 0 warnings
+    const report = validateHero(loaded.hero, catalogs.classData);
+    expect(report.safe).toBe(true);
+    expect(report.warnings).toHaveLength(0);
+
+    // 10 standard equipped slots filled (`0..9`), 7 extra trait/GC slots empty (`10..16`)
+    for (let s = 0; s < 10; s++) {
+      expect(isEmptyPkItem(loaded.hero.invBody[s]!)).toBe(false);
+    }
+    for (let s = 10; s < 17; s++) {
+      expect(isEmptyPkItem(loaded.hero.invBody[s]!)).toBe(true);
+    }
+
+    // Left Hand (`invBody[4]`): Gloom Razor with 6x Ruby X sockets
+    const weapon = loaded.hero.invBody[4]!;
+    const weaponInfo = describeItem(weapon, catalogs);
+    expect(weaponInfo.name).toBe('Gloom Razor');
+    expect(weaponInfo.isUnique).toBe(true);
+    expect(weapon.bExtraSockets).toBe(6);
+    expect(weapon.iSockets).toEqual([1247, 1247, 1247, 1247, 1247, 1247]);
+
+    // Shared Stash Page 1: Full 6-piece Midas' Finery Green Set
+    const page0Items = loaded.sharedStash?.pages[0]?.items ?? [];
+    const midasPieces = page0Items.filter((it) => {
+      const info = describeItem(it, catalogs);
+      return info.isSet && info.setName === "Midas' Finery";
+    });
+    expect(midasPieces).toHaveLength(6);
+  });
 });
