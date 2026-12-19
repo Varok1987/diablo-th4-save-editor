@@ -2,6 +2,8 @@ import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   AlertTriangle,
   ArchiveRestore,
+  ChevronRight,
+  Crosshair,
   Database,
   Flame,
   FolderOpen,
@@ -9,8 +11,18 @@ import {
   Loader2,
   ShieldCheck,
   Sparkles,
+  Swords,
   Upload,
 } from 'lucide-react';
+
+export interface SampleHeroPreset {
+  readonly id: string;
+  readonly fileName: string;
+  readonly name: string;
+  readonly badge: string;
+  readonly description: string;
+  readonly icon: 'templar' | 'bow';
+}
 
 export interface DropZoneCatalogStats {
   readonly items: number;
@@ -21,9 +33,10 @@ export interface DropZoneCatalogStats {
 
 export interface DropZoneProps {
   onFileSelected: (file: File) => void;
-  onLoadSample?: () => void;
+  samplePresets?: readonly SampleHeroPreset[];
+  onLoadSample?: (preset: SampleHeroPreset) => void;
   isLoading: boolean;
-  isLoadingSample?: boolean;
+  loadingSampleId?: string | null;
   error: string | null;
   catalogReady: boolean;
   catalogStats?: DropZoneCatalogStats;
@@ -33,9 +46,10 @@ const SAVE_ACCEPT = '.ssv,.msv,.csv,.ksv,.osv,.dsv,.rsv,.fsv,.ddsv,.mcsv,.fpsv,*
 
 export function DropZone({
   onFileSelected,
+  samplePresets,
   onLoadSample,
   isLoading,
-  isLoadingSample = false,
+  loadingSampleId = null,
   error,
   catalogReady,
   catalogStats,
@@ -43,6 +57,7 @@ export function DropZone({
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
   const [isDragActive, setIsDragActive] = useState(false);
+  const isLoadingSample = Boolean(loadingSampleId);
   const busy = isLoading || isLoadingSample;
 
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
@@ -236,33 +251,64 @@ export function DropZone({
                   <FolderOpen className="h-4 w-4" aria-hidden="true" />
                   Browse Save File
                 </button>
-
-                {onLoadSample && (
-                  <button
-                    type="button"
-                    disabled={!catalogReady}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onLoadSample();
-                    }}
-                    className="btn-stone rounded border-gold-dim/75 px-5 py-2.5 text-xs uppercase disabled:cursor-not-allowed disabled:opacity-50"
-                    title="Explore the editor immediately with a Lv. 50 Templar loaded with Uniques, Midas' Finery Set, and 6-socket Grade X Gems"
-                  >
-                    <Sparkles className="h-4 w-4 text-gold-bright" aria-hidden="true" />
-                    Try Sample Hero
-                  </button>
-                )}
               </div>
-
-              {onLoadSample && (
-                <p className="mt-3 font-mono text-[11px] text-rune">
-                  No save handy? Explore <span className="text-gold-bright">Aurelius</span> (Lv. 50
-                  Templar · Uniques, Sets &amp; 6-Socket Gems)
-                </p>
-              )}
             </>
           )}
         </div>
+
+        {/* Built-In 1-Click Sample Hero Presets */}
+        {samplePresets && samplePresets.length > 0 && onLoadSample && (
+          <div className="mt-5">
+            <div className="mb-2.5 flex items-center justify-center gap-1.5 text-center">
+              <Sparkles className="h-3.5 w-3.5 text-gold-bright" aria-hidden="true" />
+              <span className="font-display text-[11px] font-semibold tracking-[0.18em] text-gold-bright uppercase">
+                No Save Handy? Try a Built-In Sample Hero
+              </span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {samplePresets.map((preset) => {
+                const isThisLoading = loadingSampleId === preset.id;
+                const Icon = preset.icon === 'bow' ? Crosshair : Swords;
+
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={busy || !catalogReady}
+                    onClick={() => onLoadSample(preset)}
+                    className="stone-card group flex w-full cursor-pointer items-center gap-3.5 rounded-md border border-gold-dim/55 px-4 py-3 text-left transition-all duration-150 hover:border-gold hover:bg-stone-elevated/70 hover:shadow-[var(--shadow-gold-glow)] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <div className="stone-inset flex h-10 w-10 shrink-0 items-center justify-center rounded border-gold-dim/55 text-gold transition-colors group-hover:border-gold group-hover:text-gold-bright">
+                      {isThisLoading ? (
+                        <Loader2 className="h-4.5 w-4.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Icon className="h-4.5 w-4.5" aria-hidden="true" />
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-sm font-semibold tracking-wide text-parchment group-hover:text-gold-bright">
+                          {preset.name}
+                        </span>
+                        <span className="rounded border border-gold-dim/50 bg-stone-recessed px-1.5 py-0.5 font-mono text-[10px] font-semibold text-gold">
+                          {preset.badge}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-ash">{preset.description}</p>
+                    </div>
+
+                    <ChevronRight
+                      className="h-4 w-4 shrink-0 text-rune transition-transform group-hover:translate-x-0.5 group-hover:text-gold-bright"
+                      aria-hidden="true"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Error Banner */}
         {error && (

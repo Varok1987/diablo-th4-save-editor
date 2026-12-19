@@ -650,4 +650,51 @@ describe('End-to-end TH4 .ssv Save Engine integration', () => {
     });
     expect(midasPieces).toHaveLength(6);
   });
+
+  it('loads the built-in public/samples/sample_bow_archer.ssv cleanly with 0 sanitizer issues, Avalanche 6-socket Bow, and endgame BiS gear', () => {
+    const samplePath = resolve(ROOT, 'public/samples/sample_bow_archer.ssv');
+    const sampleBytes = new Uint8Array(readFileSync(samplePath));
+    const loaded = loadSaveArchive(sampleBytes, 'sample_bow_archer.ssv');
+
+    expect(loaded.hero.name).toBe('Artemis');
+    expect(loaded.hero.level).toBe(150);
+    expect(loaded.hero.pClass).toBe(1); // Archer
+    expect(loaded.hero.pSubClass1).toBe(0);
+    expect(loaded.hero.gold).toBe(100_000_000);
+    expect(loaded.hero.synergySlots).toEqual([36, 67, 37, 1]);
+    expect(loaded.additionalHeroData?.unlockedStashTabs).toBe(100);
+
+    // Must pass CheckStatsSanitizer with 0 errors and 0 warnings
+    const report = validateHero(loaded.hero, catalogs.classData);
+    expect(report.safe).toBe(true);
+    expect(report.warnings).toHaveLength(0);
+
+    // 9 equipped slots (2H Bow in slot 4 -> slot 5 empty; trait-only slots 10..16 empty)
+    for (const s of [0, 1, 2, 3, 4, 6, 7, 8, 9]) {
+      expect(isEmptyPkItem(loaded.hero.invBody[s]!)).toBe(false);
+    }
+    expect(isEmptyPkItem(loaded.hero.invBody[5]!)).toBe(true);
+    for (let s = 10; s < 17; s++) {
+      expect(isEmptyPkItem(loaded.hero.invBody[s]!)).toBe(true);
+    }
+
+    // Left Hand (`invBody[4]`): Avalanche (Abyssal Bow) with 3x Chrysolite X + 3x Garnet X
+    const bow = loaded.hero.invBody[4]!;
+    const bowInfo = describeItem(bow, catalogs);
+    expect(bowInfo.name).toBe('Avalanche');
+    expect(bowInfo.isUnique).toBe(true);
+    expect(bow.bExtraSockets).toBe(6);
+    expect(bow.iSockets).toEqual([1357, 1357, 1357, 1337, 1337, 1337]);
+
+    // Weapon Swap Set 2: Deuce Bolter
+    const swapBow = loaded.weaponSwap?.items[2]!;
+    expect(describeItem(swapBow, catalogs).name).toBe('Deuce Bolter');
+
+    // Shared Stash Page 1: Full Mordessa's Ensemble (4 pcs) + Vidala's Rig (3 pcs)
+    const page0Items = loaded.sharedStash?.pages[0]?.items ?? [];
+    const mordessaPieces = page0Items.filter((it) => describeItem(it, catalogs).setName === "Mordessa's Ensemble");
+    const vidalaPieces = page0Items.filter((it) => describeItem(it, catalogs).setName === "Vidala's Rig");
+    expect(mordessaPieces).toHaveLength(4);
+    expect(vidalaPieces).toHaveLength(3);
+  });
 });

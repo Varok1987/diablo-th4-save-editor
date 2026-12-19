@@ -1,9 +1,10 @@
 /**
- * Generates `public/samples/sample_hero.ssv` — a genuine, Sanitizer-Safe Lv. 50 Templar
- * showcase save for the 1-click "Try Sample Hero" demo button on the landing page.
+ * Generates built-in showcase saves for the landing page "Try Sample Hero" presets:
+ *   1. `public/samples/sample_hero.ssv`        — Aurelius (Lv. 50 Templar, Balanced Showcase)
+ *   2. `public/samples/sample_bow_archer.ssv`  — Artemis  (Lv. 150 Archer, Endgame "Avalanche" Bow Build)
  *
  * Run via Vite's SSR loader (no extra runtime dependencies):
- *   node -e "import('vite').then(async ({createServer})=>{const s=await createServer({server:{middlewareMode:true},appType:'custom'});const m=await s.ssrLoadModule('./scripts/generate_sample_hero.ts');await m.main();await s.close();})"
+ *   node -e "import('vite').then(async ({createServer})=>{const s=await createServer({server:{middlewareMode:true},appType:'custom',logLevel:'silent'});try{const m=await s.ssrLoadModule('./scripts/generate_sample_hero.ts');await m.main();}finally{await s.close();}})"
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -44,7 +45,8 @@ const __dirname = dirname(__filename);
 const ROOT = resolve(__dirname, '..');
 const FIXTURE_SSV = resolve(ROOT, 'tests/fixtures/th4sp_0.ssv');
 const DATA_DIR = resolve(ROOT, 'public/data');
-const OUTPUT_SSV = resolve(ROOT, 'public/samples/sample_hero.ssv');
+const OUTPUT_TEMPLAR_SSV = resolve(ROOT, 'public/samples/sample_hero.ssv');
+const OUTPUT_BOW_SSV = resolve(ROOT, 'public/samples/sample_bow_archer.ssv');
 
 function loadDiskCatalogs(): GameCatalogs {
   const readJson = (file: string) =>
@@ -63,6 +65,7 @@ function makeUnique(
   uIdx: number,
   seed: bigint,
   gemIds: readonly number[] = [],
+  createLvl = 50,
 ): PkItem {
   const u = catalogs.uniqueById.get(uIdx);
   if (!u) {
@@ -74,16 +77,14 @@ function makeUnique(
   }
   return createUniqueOrSetPkItem(u, base, {
     iSeed: seed,
-    iCreateLvl: Math.max(50, u.minLvl),
+    iCreateLvl: Math.max(createLvl, u.minLvl),
     iMF: 350,
     totalSockets: gemIds.length > 0 ? gemIds.length : undefined,
     gemIds: gemIds.length > 0 ? gemIds : undefined,
   });
 }
 
-export async function main(): Promise<void> {
-  const catalogs = loadDiskCatalogs();
-  const fixtureBytes = new Uint8Array(readFileSync(FIXTURE_SSV));
+async function generateTemplarSample(catalogs: GameCatalogs, fixtureBytes: Uint8Array): Promise<void> {
   const initialSave = loadSaveArchive(fixtureBytes, 'sample_hero.ssv');
 
   const hero = cloneHero(initialSave.hero);
@@ -356,8 +357,8 @@ export async function main(): Promise<void> {
     catalogs,
   });
 
-  mkdirSync(dirname(OUTPUT_SSV), { recursive: true });
-  writeFileSync(OUTPUT_SSV, exported.bytes);
+  mkdirSync(dirname(OUTPUT_TEMPLAR_SSV), { recursive: true });
+  writeFileSync(OUTPUT_TEMPLAR_SSV, exported.bytes);
 
   // 13. Independent round-trip verification
   const reloaded = loadSaveArchive(exported.bytes, 'sample_hero.ssv');
@@ -371,11 +372,379 @@ export async function main(): Promise<void> {
   }
 
   console.log(
-    `Generated ${OUTPUT_SSV} (${exported.bytes.byteLength.toLocaleString()} bytes)\n` +
+    `Generated ${OUTPUT_TEMPLAR_SSV} (${exported.bytes.byteLength.toLocaleString()} bytes)\n` +
       `  Hero: ${reloaded.hero.name} · Lv. ${reloaded.hero.level} Templar · ${reloaded.hero.gold.toLocaleString()} Gold\n` +
       `  Sanitizer: SAFE (0 errors, 0 warnings) · Stat Sum ${reloadedReport.statCaps.curSum}/${reloadedReport.statCaps.maxSum}\n` +
       `  Equipped: ${equippedCount}/17 · Belt: ${beltCount}/8 · Backpack: ${reloaded.hero.numInv} · Sigils: ${reloaded.hero.numSigils}\n` +
       `  Personal Stash: ${reloaded.personalStash?.items.length ?? 0} · Shared Page 1: ${sharedPage0Count} · Unlocked Tabs: ${reloaded.additionalHeroData?.unlockedStashTabs}\n` +
       `  Streams (${exported.includedStreams.length}): ${exported.includedStreams.join(', ')}`,
   );
+}
+
+async function generateBowArcherSample(
+  catalogs: GameCatalogs,
+  fixtureBytes: Uint8Array,
+): Promise<void> {
+  const initialSave = loadSaveArchive(fixtureBytes, 'sample_bow_archer.ssv');
+  const hero = cloneHero(initialSave.hero);
+
+  // 1. Identity & Lv. 150 Archer (pClass=1, pSubClass1=0, pSubClass2=0 -> composite ID 4)
+  hero.name = 'Artemis';
+  hero.pClass = 1;
+  hero.pSubClass1 = 0;
+  hero.pSubClass2 = 0;
+  hero.gameMode = 0; // Normal
+  hero.level = 150;
+
+  const lv150Bounds = getExpBoundsForLevel(150, hero.gameMode, catalogs.classData);
+  if (!lv150Bounds) {
+    throw new Error('Failed to compute Lv. 150 XP bounds from classes.json');
+  }
+  hero.experience = lv150Bounds.minXp;
+
+  // 2. Endgame 5-Arrow Crit-Pierce Bow Synergies:
+  //    #36 Strafer (5-arrow manual fan), #67 Zealot (-1 frame), #37 Piercing Shot (50% pierce),
+  //    #1 Gifted (+25 all max stats -> 275 STR / 825 DEX so every BiS item is equippable natively!)
+  hero.synergySlots = [36, 67, 37, 1];
+  hero.gcTraitsMask = 0n;
+
+  // 3. Endgame Bow / Crit / Pierce / Defense Perks (all at exact catalog maxRank)
+  hero.perks = new Array<number>(PERK_COUNT).fill(0);
+  const bowPerks: ReadonlyArray<readonly [number, number]> = [
+    [149, 40], // Heavy Draw (+650 bow dmg)
+    [34, 40], // Overdraw (+550 ranged dmg)
+    [153, 30], // Tempest (+200 bow dmg)
+    [150, 12], // Bodkin arrows (66% DFE pierce)
+    [132, 20], // Penetration (500 DFE pierce)
+    [202, 3], // Ricochet (3 wall bounces)
+    [42, 6], // Strong Laterals (+60% side-arrow dmg)
+    [18, 15], // Expert Killer (+15% crit)
+    [154, 10], // Crippling Strikes (+10% crit)
+    [8, 15], // Slayer (+300% crit dmg)
+    [174, 20], // Marksman (+25% dmg per tile)
+    [13, 30], // Eagle Eye (+300 accuracy)
+    [151, 25], // Guided Hand (+250 accuracy)
+    [84, 1], // Farsight
+    [23, 12], // Lethality (+60% vs Beasts)
+    [24, 12], // Purge (+60% vs Undead)
+    [25, 12], // Exorcism (+60% vs Demons)
+    [173, 15], // Stopping Power (-75% stun threshold)
+    [16, 25], // Resistance (+50 all res)
+    [0, 25], // Toughness (+50 melee DR)
+    [9, 25], // Steel Skin (+50 arrow DR)
+    [11, 30], // Unstoppable (+70 stun threshold)
+    [110, 25], // War Paint (+75% life)
+    [157, 1], // Fighting Stance
+  ];
+  for (const [perkId, rank] of bowPerks) {
+    hero.perks[perkId] = rank;
+  }
+
+  // 4. Sanitizer-safe Lv. 150 Archer Base Stats (275/175/825/325 -> sum 1600 <= 1790 cap!)
+  hero.baseStr = 275;
+  hero.baseMag = 175;
+  hero.baseDex = 825;
+  hero.baseVit = 325;
+  hero.statPts = 20;
+  hero.hpBase = displayToFixedPoint(6500);
+  hero.maxHpBase = displayToFixedPoint(6500);
+  hero.manaBase = displayToFixedPoint(2400);
+  hero.maxManaBase = displayToFixedPoint(2400);
+  hero.highestDiffCompleted = 8;
+  hero.currentDiff = 8;
+  hero.vendorUpgradeLvl = 25;
+  hero.monstersKilled = 185420;
+  hero.masteries = [25, 30, 30, 25, 25, 15, 20, 20, 20, 15, 15, 25, 25, 15, 25];
+
+  // 5. Valid Archer Utility Spells (all <= maxSpellLevel 100 and allowed by Archer subclassMask)
+  hero.spellLevels = new Array<number>(SPELL_COUNT).fill(0);
+  hero.memSpells = 0n;
+  const archerSpells: ReadonlyArray<readonly [number, number]> = [
+    [2, 50], // Healing
+    [3, 40], // Lightning
+    [7, 30], // Town Portal
+    [8, 50], // Stone Curse
+    [11, 60], // Mana Shield
+    [13, 50], // Hydra
+    [16, 50], // Reflect
+    [21, 60], // Golem
+    [22, 60], // Fury
+    [23, 50], // Teleport
+    [33, 30], // Telekinesis
+    [39, 50], // Holy Nova
+  ];
+  for (const [spellId, lvl] of archerSpells) {
+    hero.spellLevels[spellId] = lvl;
+    hero.memSpells |= 1n << BigInt(spellId - 1);
+  }
+
+  // 6. Clear fixture containers cleanly
+  hero.invBody = Array.from({ length: INVBODY_COUNT }, () => createEmptyPkItem());
+  hero.invList = Array.from({ length: INVLIST_COUNT }, () => createEmptyPkItem());
+  hero.invGrid = new Array<number>(INVLIST_COUNT).fill(0);
+  hero.numInv = 0;
+  hero.spdList = Array.from({ length: SPDLIST_COUNT }, () => createEmptyPkItem());
+  hero.sigilList = Array.from({ length: SIGILLIST_COUNT }, () => createEmptyPkItem());
+  hero.sigilGrid = new Array<number>(SIGILLIST_COUNT).fill(0);
+  hero.numSigils = 0;
+  hero.gold = 0;
+
+  // Belt Quick-Slots: 2 Full Healing, 2 Full Mana, 4 Full Rejuvenation
+  const potionIds = [2654, 2654, 2655, 2655, 2657, 2657, 2657, 2657];
+  for (let i = 0; i < potionIds.length; i++) {
+    const base = catalogs.itemById.get(potionIds[i]!);
+    if (base) {
+      hero.spdList[i] = createBaseOrGemOrSigilPkItem(base, {
+        quality: 'normal',
+        iSeed: BigInt(0x110010 + i),
+      });
+    }
+  }
+
+  // Grade X Gem IDs
+  const TOPAZ_X = 1277; // Arm: +20% all res
+  const DIAMOND_X = 1297; // Arm: +20 melee DR
+  const SODALITE_X = 1307; // Wpn: +20% Holy dmg
+  const ONYX_X = 1317; // Wpn: +150% wpn dmg | Arm: +20 arrow DR
+  const GARNET_X = 1337; // Wpn: +80% crit dmg | Arm: +12% HP
+  const CHRYSOLITE_X = 1357; // Wpn: +80 flat dmg (x2 on 2H = +160!)
+
+  const goldRes = syncGoldPiles(hero, 100_000_000);
+  if (goldRes.actualGold !== 100_000_000) {
+    throw new Error(`Expected 100M gold, got ${goldRes.actualGold}`);
+  }
+
+  let save: LoadedSave = {
+    ...initialSave,
+    hero,
+    personalStash: createEmptyPersonalStash(),
+    sharedStash: createEmptySharedStash(),
+    additionalHeroData: initialSave.additionalHeroData
+      ? {
+          ...initialSave.additionalHeroData,
+          createdVersion: 'v0.869',
+          lastSavedVersion: 'v0.869',
+          unlockedStashTabs: 100,
+          currentStashTab: 0,
+          rawBuffer: initialSave.additionalHeroData.rawBuffer.slice(),
+        }
+      : null,
+    weaponSwap: {
+      items: [
+        createEmptyPkItem(),
+        createEmptyPkItem(),
+        // Weapon Swap Set 2: Deuce Bolter (Demon Boss Melter, 3x Chrysolite X + 3x Garnet X)
+        makeUnique(
+          catalogs,
+          4203,
+          0x120042n,
+          [CHRYSOLITE_X, CHRYSOLITE_X, CHRYSOLITE_X, GARNET_X, GARNET_X, GARNET_X],
+          150,
+        ),
+        createEmptyPkItem(),
+      ],
+    },
+  };
+
+  // 7. Equip all 9 BiS Bow slots (`invBody[5]` Right Hand empty for 2H Bow!)
+  const equippedPlan: ReadonlyArray<{
+    readonly slot: number;
+    readonly uIdx: number;
+    readonly seed: bigint;
+    readonly gems?: readonly number[];
+  }> = [
+    {
+      slot: 0,
+      uIdx: 3852,
+      seed: 0x130000n,
+      gems: [DIAMOND_X, DIAMOND_X, DIAMOND_X, ONYX_X, ONYX_X, ONYX_X],
+    }, // Head: Disemboweler (+200% wpn dmg, +6% crit, 3x Diamond X + 3x Onyx X)
+    { slot: 1, uIdx: 2634, seed: 0x130001n }, // Left Ring 1: Ring of Onslaught (Fastest attack, +200% wpn dmg)
+    { slot: 2, uIdx: 2625, seed: 0x130002n }, // Right Ring 1: Pointed Ring (+9% crit, +60% crit dmg)
+    { slot: 3, uIdx: 2671, seed: 0x130003n }, // Right Amulet: Pointed Amulet (+9% crit, +60% crit dmg)
+    {
+      slot: 4,
+      uIdx: 4269,
+      seed: 0x130004n,
+      gems: [CHRYSOLITE_X, CHRYSOLITE_X, CHRYSOLITE_X, GARNET_X, GARNET_X, GARNET_X],
+    }, // Left Hand (2H Bow): Avalanche (3x Chrysolite X + 3x Garnet X)
+    {
+      slot: 6,
+      uIdx: 709,
+      seed: 0x130006n,
+      gems: [TOPAZ_X, TOPAZ_X, TOPAZ_X, TOPAZ_X, TOPAZ_X, TOPAZ_X],
+    }, // Chest: Inner Sanctuary (+120% crit dmg, +9% crit, 6x Topaz X = +120% All Res)
+    { slot: 7, uIdx: 3979, seed: 0x130007n }, // Belt: Belt of Bleeding Bones (+100% wpn dmg, +6% crit, +25% Armor Piercing)
+    { slot: 8, uIdx: 2805, seed: 0x130008n }, // Gloves: Heartstrike (+90% crit dmg, +5% crit)
+    { slot: 9, uIdx: 2884, seed: 0x130009n }, // Boots: Greaves of Elation (+80% crit dmg, +6% crit)
+  ];
+
+  for (const eq of equippedPlan) {
+    save = equipItemToBodySlot(
+      save,
+      eq.slot,
+      makeUnique(catalogs, eq.uIdx, eq.seed, eq.gems, 150),
+    );
+  }
+
+  // 8. Backpack (`invList`): Alt BiS Swap Bows & Resistance/Utility Swaps (all reqStr <= 275!)
+  const backpackExtras: PkItem[] = [
+    // Physical-immune shredder: Windchaser (Fastest attack, Knockback, 6x Sodalite X Holy)
+    makeUnique(
+      catalogs,
+      4285,
+      0x140001n,
+      [SODALITE_X, SODALITE_X, SODALITE_X, SODALITE_X, SODALITE_X, SODALITE_X],
+      150,
+    ),
+    // Knockback Multishot swap: Launcher of Spears (3x Chrysolite X + 3x Garnet X)
+    makeUnique(
+      catalogs,
+      4201,
+      0x140002n,
+      [CHRYSOLITE_X, CHRYSOLITE_X, CHRYSOLITE_X, GARNET_X, GARNET_X, GARNET_X],
+      150,
+    ),
+    // High-AC Chest swap: Titansteel Sentinel (256-270 AC, +120% wpn dmg, 6x Topaz X)
+    makeUnique(
+      catalogs,
+      3339,
+      0x140003n,
+      [TOPAZ_X, TOPAZ_X, TOPAZ_X, TOPAZ_X, TOPAZ_X, TOPAZ_X],
+      150,
+    ),
+    // Armor-piercing Helm swap: The Strafer (+12% Armor Piercing, Faster attack)
+    makeUnique(catalogs, 226, 0x140004n, [], 150),
+    // All-Res Amulet & Ring swaps for Hell/Doom/Inferno
+    makeUnique(catalogs, 2675, 0x140005n, [], 150), // Rainbow Runner (+120 All Res)
+    makeUnique(catalogs, 2629, 0x140006n, [], 150), // Starstride (+120 All Res)
+    // All-Res Gloves swap (str=241 variant) & FHR Boots swap
+    makeUnique(catalogs, 4105, 0x140007n, [], 150), // Spellslayers (+85 All Res)
+    makeUnique(catalogs, 1238, 0x140008n, [], 150), // Reign of Chaos (Fastest attack + FHR)
+  ];
+
+  for (const item of backpackExtras) {
+    const res = spawnItemIntoSave(save, 'invList', item, catalogs);
+    if (!res.placed) {
+      throw new Error(`Failed to place item in Archer Backpack: ${res.error}`);
+    }
+    save = res.save;
+  }
+  const sortedInv = autoSortSaveContainer(save, 'invList', catalogs);
+  if (sortedInv.sorted) {
+    save = sortedInv.save;
+  }
+
+  // 9. Sigil Bag (`sigilList`): 6 Rare Boss-Tier Lv. 150 Sigils
+  for (let i = 0; i < 6; i++) {
+    const sigilBase = catalogs.itemById.get(2504 + (i % 5))!;
+    const sigil = createBaseOrGemOrSigilPkItem(sigilBase, {
+      quality: 'rare',
+      iSeed: BigInt(0x150001 + i),
+      iCreateLvl: 150,
+      iMF: 6500,
+    });
+    const res = spawnItemIntoSave(save, 'sigilList', sigil, catalogs);
+    if (!res.placed) {
+      throw new Error(`Failed to place Sigil in Archer Sigil Bag: ${res.error}`);
+    }
+    save = res.save;
+  }
+
+  // 10. Personal Stash (`trans`, 10x5): Spare BiS Grade X Gem Bank for socket experiments
+  const spareGemIds = [
+    CHRYSOLITE_X,
+    CHRYSOLITE_X,
+    CHRYSOLITE_X,
+    GARNET_X,
+    GARNET_X,
+    GARNET_X,
+    ONYX_X,
+    ONYX_X,
+    TOPAZ_X,
+    TOPAZ_X,
+    DIAMOND_X,
+    SODALITE_X,
+  ];
+  for (let i = 0; i < spareGemIds.length; i++) {
+    const gemEntry = catalogs.gemByItemId.get(spareGemIds[i]!)!;
+    const res = spawnItemIntoSave(
+      save,
+      'personalStash',
+      createGemPkItem(gemEntry, { iSeed: BigInt(0x160001 + i) }),
+      catalogs,
+    );
+    if (res.placed) save = res.save;
+  }
+
+  // 11. Shared Stash Page 1 (`spstash` page 0): Full Mordessa's Ensemble (4 pcs) + Vidala's Rig (3 pcs) + Grade X Gems
+  const stashSetUIdxs = [4606, 4607, 4608, 4609, 1981, 1982, 1983];
+  for (let i = 0; i < stashSetUIdxs.length; i++) {
+    const piece = makeUnique(catalogs, stashSetUIdxs[i]!, BigInt(0x170001 + i), [], 150);
+    const res = spawnItemIntoSave(save, 'sharedStash', piece, catalogs, 0);
+    if (!res.placed) {
+      throw new Error(`Failed to place Set piece uIdx=${stashSetUIdxs[i]}: ${res.error}`);
+    }
+    save = res.save;
+  }
+  const gradeXGems = catalogs.gems.filter((g) => g.grade === 10);
+  for (let i = 0; i < gradeXGems.length; i++) {
+    const res = spawnItemIntoSave(
+      save,
+      'sharedStash',
+      createGemPkItem(gradeXGems[i]!, { iSeed: BigInt(0x171001 + i) }),
+      catalogs,
+      0,
+    );
+    if (res.placed) save = res.save;
+  }
+  const sortedShared = autoSortSaveContainer(save, 'sharedStash', catalogs, 0);
+  if (sortedShared.sorted) {
+    save = sortedShared.save;
+  }
+
+  // 12. Strict CheckStatsSanitizer verification — require 0 errors AND 0 warnings!
+  const report = validateHero(save.hero, catalogs.classData);
+  if (!report.safe || report.warnings.length > 0) {
+    throw new Error(
+      `Bow sample hero failed strict sanitizer check (safe=${report.safe}):\n` +
+        report.warnings.map((w) => `  [${w.severity}] ${w.code}: ${w.message}`).join('\n'),
+    );
+  }
+
+  // 13. Export & verify round-trip
+  const exported = exportSaveArchive(save, {
+    stripSpSession: true,
+    validateGrids: true,
+    catalogs,
+  });
+
+  mkdirSync(dirname(OUTPUT_BOW_SSV), { recursive: true });
+  writeFileSync(OUTPUT_BOW_SSV, exported.bytes);
+
+  const reloaded = loadSaveArchive(exported.bytes, 'sample_bow_archer.ssv');
+  const reloadedReport = validateHero(reloaded.hero, catalogs.classData);
+  const equippedCount = reloaded.hero.invBody.filter((it) => !isEmptyPkItem(it)).length;
+  const beltCount = reloaded.hero.spdList.filter((it) => !isEmptyPkItem(it)).length;
+  const sharedPage0Count = reloaded.sharedStash?.pages[0]?.items.length ?? 0;
+
+  if (!reloadedReport.safe || reloadedReport.warnings.length > 0) {
+    throw new Error('Reloaded sample_bow_archer.ssv failed sanitizer check!');
+  }
+
+  console.log(
+    `Generated ${OUTPUT_BOW_SSV} (${exported.bytes.byteLength.toLocaleString()} bytes)\n` +
+      `  Hero: ${reloaded.hero.name} · Lv. ${reloaded.hero.level} Archer · ${reloaded.hero.gold.toLocaleString()} Gold\n` +
+      `  Sanitizer: SAFE (0 errors, 0 warnings) · Stat Sum ${reloadedReport.statCaps.curSum}/${reloadedReport.statCaps.maxSum}\n` +
+      `  Equipped: ${equippedCount}/17 · Belt: ${beltCount}/8 · Backpack: ${reloaded.hero.numInv} · Sigils: ${reloaded.hero.numSigils}\n` +
+      `  Personal Stash: ${reloaded.personalStash?.items.length ?? 0} · Shared Page 1: ${sharedPage0Count} · Unlocked Tabs: ${reloaded.additionalHeroData?.unlockedStashTabs}\n` +
+      `  Streams (${exported.includedStreams.length}): ${exported.includedStreams.join(', ')}`,
+  );
+}
+
+export async function main(): Promise<void> {
+  const catalogs = loadDiskCatalogs();
+  const fixtureBytes = new Uint8Array(readFileSync(FIXTURE_SSV));
+  await generateTemplarSample(catalogs, fixtureBytes);
+  await generateBowArcherSample(catalogs, fixtureBytes);
 }
