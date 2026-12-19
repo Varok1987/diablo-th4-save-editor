@@ -19,7 +19,9 @@ npm-debug.log*
 __pycache__/
 *.pyc
 
-# Diablo TH4 save files (keep test fixtures tracked if added)
+# Diablo TH4 save files (keep test fixtures and built-in demo sample tracked)
 *.ssv
 !tests/fixtures/
 !tests/fixtures/**/*.ssv
+!public/samples/
+!public/samples/*.ssv
