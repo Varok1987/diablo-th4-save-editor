@@ -776,15 +776,23 @@ export function CharacterPanel({
                   </span>
                 </span>
               </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-obsidian">
+              <div className="relative mt-2 h-2.5 w-full overflow-hidden rounded-full border border-gold-dim/30 bg-obsidian shadow-inner">
                 <div
                   className={`h-full transition-all duration-150 ${
                     sumOverCap
-                      ? 'bg-crimson-bright'
-                      : 'bg-gradient-to-r from-gold-dim via-gold to-gold-bright'
+                      ? 'bg-gradient-to-r from-crimson to-crimson-bright'
+                      : 'bg-gradient-to-r from-gold-dim via-gold to-gold-bright shadow-[0_0_10px_rgba(224,189,111,0.45)]'
                   }`}
                   style={{ width: `${sumPct}%` }}
                 />
+                <div
+                  className="pointer-events-none absolute inset-0 flex justify-evenly"
+                  aria-hidden="true"
+                >
+                  <span className="h-full w-px bg-obsidian/65" />
+                  <span className="h-full w-px bg-obsidian/65" />
+                  <span className="h-full w-px bg-obsidian/65" />
+                </div>
               </div>
               {sumOverCap && (
                 <p className="mt-1.5 text-[11px] text-crimson-bright">
@@ -816,9 +824,9 @@ export function CharacterPanel({
               </div>
             </div>
 
-            <hr className="gold-divider" />
+            <div className="gold-divider-ornate" aria-hidden="true" />
 
-            {/* Vital Pools (HP / Mana, fixed-point << 6) */}
+            {/* Vital Pools (HP / Mana, fixed-point << 6) with Diablo Crystal Orbs */}
             <div className="flex items-center justify-between">
               <span className="font-display text-xs font-semibold tracking-wider text-gold-bright uppercase">
                 Base Life &amp; Mana Pools
@@ -829,115 +837,155 @@ export function CharacterPanel({
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="stone-card rounded-md p-3">
-                <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-crimson-bright">
-                  <Heart className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="font-display tracking-wider uppercase">Base Life (HP)</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label htmlFor="hero-hp" className="mb-1 block text-[11px] text-ash">
-                      Current
-                    </label>
-                    <input
-                      id="hero-hp"
-                      type="number"
-                      min={0}
-                      max={MAX_HP_MANA_DISPLAY}
-                      value={hpDisplay}
-                      onChange={(e) => {
-                        const val = parseSafeInt(e.target.value, hpDisplay);
-                        mutateHero((d) => {
-                          d.hpBase = displayToFixedPoint(Math.max(0, val));
-                        });
-                      }}
-                      className={`stone-input w-full rounded px-2 py-1.5 font-mono text-xs ${
-                        hpDisplay > MAX_HP_MANA_DISPLAY || hpDisplay < 0
-                          ? 'border-crimson-bright text-crimson-bright'
-                          : ''
-                      }`}
-                    />
+              {(() => {
+                const hpFillPct =
+                  maxHpDisplay > 0
+                    ? Math.max(8, Math.min(100, (hpDisplay / maxHpDisplay) * 100))
+                    : 0;
+                return (
+                  <div className="stone-card flex items-center gap-3 rounded-md border-crimson/35 p-3">
+                    <div
+                      className="sanctuary-orb sanctuary-orb-life"
+                      title={`Life: ${hpDisplay.toLocaleString()} / ${maxHpDisplay.toLocaleString()}`}
+                      aria-hidden="true"
+                    >
+                      <div
+                        className="sanctuary-orb-fill"
+                        style={{ height: `${hpFillPct}%` }}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-crimson-bright">
+                        <Heart className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="font-display tracking-wider uppercase">Base Life</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label htmlFor="hero-hp" className="mb-1 block text-[11px] text-ash">
+                            Current
+                          </label>
+                          <input
+                            id="hero-hp"
+                            type="number"
+                            min={0}
+                            max={MAX_HP_MANA_DISPLAY}
+                            value={hpDisplay}
+                            onChange={(e) => {
+                              const val = parseSafeInt(e.target.value, hpDisplay);
+                              mutateHero((d) => {
+                                d.hpBase = displayToFixedPoint(Math.max(0, val));
+                              });
+                            }}
+                            className={`stone-input w-full rounded px-2 py-1.5 font-mono text-xs ${
+                              hpDisplay > MAX_HP_MANA_DISPLAY || hpDisplay < 0
+                                ? 'border-crimson-bright text-crimson-bright'
+                                : ''
+                            }`}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="hero-max-hp" className="mb-1 block text-[11px] text-ash">
+                            Max
+                          </label>
+                          <input
+                            id="hero-max-hp"
+                            type="number"
+                            min={0}
+                            max={MAX_HP_MANA_DISPLAY}
+                            value={maxHpDisplay}
+                            onChange={(e) => {
+                              const val = parseSafeInt(e.target.value, maxHpDisplay);
+                              mutateHero((d) => {
+                                d.maxHpBase = displayToFixedPoint(Math.max(0, val));
+                              });
+                            }}
+                            className={`stone-input w-full rounded px-2 py-1.5 font-mono text-xs ${
+                              maxHpDisplay > MAX_HP_MANA_DISPLAY || maxHpDisplay < 0
+                                ? 'border-crimson-bright text-crimson-bright'
+                                : ''
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <label htmlFor="hero-max-hp" className="mb-1 block text-[11px] text-ash">
-                      Max
-                    </label>
-                    <input
-                      id="hero-max-hp"
-                      type="number"
-                      min={0}
-                      max={MAX_HP_MANA_DISPLAY}
-                      value={maxHpDisplay}
-                      onChange={(e) => {
-                        const val = parseSafeInt(e.target.value, maxHpDisplay);
-                        mutateHero((d) => {
-                          d.maxHpBase = displayToFixedPoint(Math.max(0, val));
-                        });
-                      }}
-                      className={`stone-input w-full rounded px-2 py-1.5 font-mono text-xs ${
-                        maxHpDisplay > MAX_HP_MANA_DISPLAY || maxHpDisplay < 0
-                          ? 'border-crimson-bright text-crimson-bright'
-                          : ''
-                      }`}
-                    />
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
-              <div className="stone-card rounded-md p-3">
-                <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-mana-bright">
-                  <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="font-display tracking-wider uppercase">Base Mana</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label htmlFor="hero-mana" className="mb-1 block text-[11px] text-ash">
-                      Current
-                    </label>
-                    <input
-                      id="hero-mana"
-                      type="number"
-                      min={0}
-                      max={MAX_HP_MANA_DISPLAY}
-                      value={manaDisplay}
-                      onChange={(e) => {
-                        const val = parseSafeInt(e.target.value, manaDisplay);
-                        mutateHero((d) => {
-                          d.manaBase = displayToFixedPoint(Math.max(0, val));
-                        });
-                      }}
-                      className={`stone-input w-full rounded px-2 py-1.5 font-mono text-xs ${
-                        manaDisplay > MAX_HP_MANA_DISPLAY || manaDisplay < 0
-                          ? 'border-crimson-bright text-crimson-bright'
-                          : ''
-                      }`}
-                    />
+              {(() => {
+                const manaFillPct =
+                  maxManaDisplay > 0
+                    ? Math.max(8, Math.min(100, (manaDisplay / maxManaDisplay) * 100))
+                    : 0;
+                return (
+                  <div className="stone-card flex items-center gap-3 rounded-md border-mana/35 p-3">
+                    <div
+                      className="sanctuary-orb sanctuary-orb-mana"
+                      title={`Mana: ${manaDisplay.toLocaleString()} / ${maxManaDisplay.toLocaleString()}`}
+                      aria-hidden="true"
+                    >
+                      <div
+                        className="sanctuary-orb-fill"
+                        style={{ height: `${manaFillPct}%` }}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-mana-bright">
+                        <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="font-display tracking-wider uppercase">Base Mana</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label htmlFor="hero-mana" className="mb-1 block text-[11px] text-ash">
+                            Current
+                          </label>
+                          <input
+                            id="hero-mana"
+                            type="number"
+                            min={0}
+                            max={MAX_HP_MANA_DISPLAY}
+                            value={manaDisplay}
+                            onChange={(e) => {
+                              const val = parseSafeInt(e.target.value, manaDisplay);
+                              mutateHero((d) => {
+                                d.manaBase = displayToFixedPoint(Math.max(0, val));
+                              });
+                            }}
+                            className={`stone-input w-full rounded px-2 py-1.5 font-mono text-xs ${
+                              manaDisplay > MAX_HP_MANA_DISPLAY || manaDisplay < 0
+                                ? 'border-crimson-bright text-crimson-bright'
+                                : ''
+                            }`}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="hero-max-mana" className="mb-1 block text-[11px] text-ash">
+                            Max
+                          </label>
+                          <input
+                            id="hero-max-mana"
+                            type="number"
+                            min={0}
+                            max={MAX_HP_MANA_DISPLAY}
+                            value={maxManaDisplay}
+                            onChange={(e) => {
+                              const val = parseSafeInt(e.target.value, maxManaDisplay);
+                              mutateHero((d) => {
+                                d.maxManaBase = displayToFixedPoint(Math.max(0, val));
+                              });
+                            }}
+                            className={`stone-input w-full rounded px-2 py-1.5 font-mono text-xs ${
+                              maxManaDisplay > MAX_HP_MANA_DISPLAY || maxManaDisplay < 0
+                                ? 'border-crimson-bright text-crimson-bright'
+                                : ''
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <label htmlFor="hero-max-mana" className="mb-1 block text-[11px] text-ash">
-                      Max
-                    </label>
-                    <input
-                      id="hero-max-mana"
-                      type="number"
-                      min={0}
-                      max={MAX_HP_MANA_DISPLAY}
-                      value={maxManaDisplay}
-                      onChange={(e) => {
-                        const val = parseSafeInt(e.target.value, maxManaDisplay);
-                        mutateHero((d) => {
-                          d.maxManaBase = displayToFixedPoint(Math.max(0, val));
-                        });
-                      }}
-                      className={`stone-input w-full rounded px-2 py-1.5 font-mono text-xs ${
-                        maxManaDisplay > MAX_HP_MANA_DISPLAY || maxManaDisplay < 0
-                          ? 'border-crimson-bright text-crimson-bright'
-                          : ''
-                      }`}
-                    />
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
             </div>
           </div>
         </StonePanel>

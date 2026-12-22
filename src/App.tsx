@@ -102,6 +102,7 @@ const SAMPLE_HERO_PRESETS: readonly SampleHeroPreset[] = [
     badge: 'Lv. 50 Templar',
     description: "Uniques, Midas' Finery Set & 6-Socket Gems",
     icon: 'templar',
+    previewCurs: 3872,
   },
   {
     id: 'bow-archer',
@@ -110,6 +111,7 @@ const SAMPLE_HERO_PRESETS: readonly SampleHeroPreset[] = [
     badge: 'Lv. 150 Bow Build',
     description: 'Endgame "Avalanche" 5-Arrow Crit-Pierce Archer',
     icon: 'bow',
+    previewCurs: 5046,
   },
 ];
 

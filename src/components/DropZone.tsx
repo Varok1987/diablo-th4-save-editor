@@ -14,6 +14,7 @@ import {
   Swords,
   Upload,
 } from 'lucide-react';
+import { ItemSprite } from '@/components/ItemSprite';
 
 export interface SampleHeroPreset {
   readonly id: string;
@@ -22,6 +23,7 @@ export interface SampleHeroPreset {
   readonly badge: string;
   readonly description: string;
   readonly icon: 'templar' | 'bow';
+  readonly previewCurs?: number;
 }
 
 export interface DropZoneCatalogStats {
@@ -118,10 +120,20 @@ export function DropZone({
       <section className="stone-panel rounded-md px-6 py-8 sm:px-10 sm:py-10">
         {/* Sanctuary Emblem & Title */}
         <div className="flex flex-col items-center text-center">
-          <div className="stone-inset mb-4 flex h-16 w-16 items-center justify-center rounded-full border-gold/60 text-gold shadow-[var(--shadow-gold-glow)]">
-            <Flame className="h-8 w-8" aria-hidden="true" />
+          <div className="relative mb-4 flex items-center justify-center">
+            <div
+              className="pointer-events-none absolute h-24 w-24 rounded-full bg-[radial-gradient(circle,rgba(201,162,75,0.22)_0%,rgba(158,31,36,0.12)_48%,transparent_72%)]"
+              aria-hidden="true"
+            />
+            <div className="sanctuary-emblem-pulse stone-inset relative flex h-16 w-16 items-center justify-center rounded-full border-2 border-gold/75 text-gold-bright">
+              <div
+                className="pointer-events-none absolute inset-1 rounded-full border border-gold-dim/45"
+                aria-hidden="true"
+              />
+              <Flame className="h-8 w-8 drop-shadow-[0_0_8px_rgba(224,189,111,0.55)]" aria-hidden="true" />
+            </div>
           </div>
-          <p className="font-mono text-[11px] tracking-[0.26em] text-gold-dim uppercase">
+          <p className="font-mono text-[11px] tracking-[0.28em] text-gold uppercase">
             Sanctuary Archive Utility · v0.872
           </p>
           <h1 className="text-gold-engraved mt-1.5 text-3xl font-bold tracking-wider sm:text-4xl">
@@ -133,7 +145,7 @@ export function DropZone({
           </p>
 
           {/* Live Catalog Readiness Pill */}
-          <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-gold-dim/45 bg-stone-recessed/90 px-4 py-1.5 text-xs">
+          <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-gold-dim/55 bg-stone-recessed/95 px-4 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(224,189,111,0.12)]">
             <Database
               className={`h-3.5 w-3.5 ${catalogReady ? 'text-rarity-set' : 'animate-pulse text-gold'}`}
               aria-hidden="true"
@@ -161,7 +173,7 @@ export function DropZone({
           </div>
         </div>
 
-        <hr className="gold-divider my-7" />
+        <div className="gold-divider-ornate my-6" aria-hidden="true" />
 
         {/* Interactive Drag & Drop Vault */}
         <div
@@ -270,6 +282,10 @@ export function DropZone({
               {samplePresets.map((preset) => {
                 const isThisLoading = loadingSampleId === preset.id;
                 const Icon = preset.icon === 'bow' ? Crosshair : Swords;
+                const accentGlow =
+                  preset.icon === 'bow'
+                    ? 'radial-gradient(circle at 50% 45%, rgba(54, 211, 105, 0.22) 0%, #09080b 78%)'
+                    : 'radial-gradient(circle at 50% 45%, rgba(201, 162, 75, 0.26) 0%, #09080b 78%)';
 
                 return (
                   <button
@@ -277,13 +293,24 @@ export function DropZone({
                     type="button"
                     disabled={busy || !catalogReady}
                     onClick={() => onLoadSample(preset)}
-                    className="stone-card group flex w-full cursor-pointer items-center gap-3.5 rounded-md border border-gold-dim/55 px-4 py-3 text-left transition-all duration-150 hover:border-gold hover:bg-stone-elevated/70 hover:shadow-[var(--shadow-gold-glow)] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="stone-card group relative flex w-full cursor-pointer items-center gap-3.5 overflow-hidden rounded-md border border-gold-dim/55 px-4 py-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-gold hover:bg-stone-elevated/80 hover:shadow-[var(--shadow-gold-glow)] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <div className="stone-inset flex h-10 w-10 shrink-0 items-center justify-center rounded border-gold-dim/55 text-gold transition-colors group-hover:border-gold group-hover:text-gold-bright">
+                    <div
+                      className="stone-inset flex h-12 w-11 shrink-0 items-center justify-center rounded border border-gold-dim/60 p-1 text-gold transition-colors group-hover:border-gold-bright group-hover:text-gold-bright"
+                      style={{ background: accentGlow }}
+                    >
                       {isThisLoading ? (
-                        <Loader2 className="h-4.5 w-4.5 animate-spin" aria-hidden="true" />
+                        <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                      ) : preset.previewCurs !== undefined ? (
+                        <ItemSprite
+                          curs={preset.previewCurs}
+                          alt={preset.name}
+                          crispShadow
+                          className="h-full w-full"
+                          fallback={<Icon className="h-5 w-5" aria-hidden="true" />}
+                        />
                       ) : (
-                        <Icon className="h-4.5 w-4.5" aria-hidden="true" />
+                        <Icon className="h-5 w-5" aria-hidden="true" />
                       )}
                     </div>
 
@@ -292,7 +319,7 @@ export function DropZone({
                         <span className="font-display text-sm font-semibold tracking-wide text-parchment group-hover:text-gold-bright">
                           {preset.name}
                         </span>
-                        <span className="rounded border border-gold-dim/50 bg-stone-recessed px-1.5 py-0.5 font-mono text-[10px] font-semibold text-gold">
+                        <span className="rounded border border-gold-dim/55 bg-stone-recessed px-1.5 py-0.5 font-mono text-[10px] font-semibold text-gold-bright">
                           {preset.badge}
                         </span>
                       </div>
@@ -329,7 +356,7 @@ export function DropZone({
           </div>
         )}
 
-        <hr className="gold-divider my-7" />
+        <div className="gold-divider-ornate my-6" aria-hidden="true" />
 
         {/* Info & Safety Cards */}
         <div className="grid gap-3.5 sm:grid-cols-3">

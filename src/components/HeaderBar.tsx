@@ -11,6 +11,8 @@ import {
   Keyboard,
   Redo2,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Swords,
   Undo2,
   User,
@@ -126,7 +128,7 @@ export function HeaderBar({
         <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-2">
-              <div className="stone-inset flex h-8 w-8 shrink-0 items-center justify-center rounded border-gold-dim/60 text-gold">
+              <div className="stone-inset flex h-8 w-8 shrink-0 items-center justify-center rounded border-gold/65 bg-[radial-gradient(circle_at_50%_40%,rgba(201,162,75,0.22),#09080b_78%)] text-gold-bright shadow-[0_0_12px_rgba(201,162,75,0.22)]">
                 <Flame className="h-4.5 w-4.5" aria-hidden="true" />
               </div>
               <div className="leading-tight">
@@ -161,6 +163,33 @@ export function HeaderBar({
                 >
                   {save.fileName}
                 </span>
+                {save && hero && (
+                  <button
+                    type="button"
+                    onClick={() => onTabChange('character')}
+                    className={`inline-flex cursor-pointer items-center rounded px-1 py-0.5 transition-colors ${
+                      sanitizerSafe
+                        ? 'text-rarity-set hover:bg-rarity-set/12'
+                        : 'text-crimson-bright hover:bg-crimson/20'
+                    }`}
+                    title={
+                      sanitizerSafe
+                        ? 'CheckStatsSanitizer Safe — Ready for TH4 v0.872'
+                        : `${sanitizerErrorCount} CheckStatsSanitizer violation(s) — click to review Hero & Stats`
+                    }
+                    aria-label={
+                      sanitizerSafe
+                        ? 'Sanitizer Safe'
+                        : `${sanitizerErrorCount} Sanitizer violations`
+                    }
+                  >
+                    {sanitizerSafe ? (
+                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <ShieldAlert className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
                 {isSampleSave && (
                   <span
                     className="inline-flex items-center rounded border border-gold/55 bg-gold/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-gold-bright uppercase"
@@ -289,10 +318,10 @@ export function HeaderBar({
                     type="button"
                     onClick={() => onTabChange(id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`relative inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-t border-b-2 px-3.5 py-2.5 font-display text-xs font-semibold tracking-wider uppercase transition-colors ${
+                    className={`relative inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-t border-b-2 px-3.5 py-2.5 font-display text-xs font-semibold tracking-wider uppercase transition-all ${
                       isActive
-                        ? 'border-gold-bright bg-stone-elevated/85 text-gold-bright'
-                        : 'border-transparent text-ash hover:bg-stone-elevated/40 hover:text-parchment'
+                        ? 'tab-sanctuary-active'
+                        : 'border-transparent text-ash hover:bg-stone-elevated/45 hover:text-parchment'
                     }`}
                   >
                     <Icon

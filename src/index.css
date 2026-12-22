@@ -103,9 +103,12 @@
     margin: 0;
     background-color: var(--surface-void);
     background-image:
-      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(158, 31, 36, 0.14), transparent 65%),
-      radial-gradient(ellipse 65% 45% at 50% 110%, rgba(138, 109, 47, 0.08), transparent 70%),
-      linear-gradient(180deg, #0c0b0e 0%, #100e14 55%, #0a090c 100%);
+      radial-gradient(ellipse 85% 48% at 50% -8%, rgba(168, 31, 38, 0.18), transparent 62%),
+      radial-gradient(ellipse 68% 42% at 50% 108%, rgba(168, 128, 48, 0.11), transparent 68%),
+      radial-gradient(circle at 12% 30%, rgba(138, 109, 47, 0.05), transparent 40%),
+      radial-gradient(circle at 88% 72%, rgba(120, 24, 30, 0.06), transparent 42%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E"),
+      linear-gradient(180deg, #0b0a0e 0%, #110e16 52%, #09080c 100%);
     background-attachment: fixed;
     color: var(--text-primary);
     font-family: var(--font-sans);
@@ -155,11 +158,19 @@
 }
 
 @layer components {
-  /* Primary carved dark-stone container with hammered-gold trim & subtle inner bevel */
+  /* Primary carved dark-stone container with hammered-gold corner filigree & inner bevel */
   .stone-panel {
     background:
-      radial-gradient(ellipse 90% 32% at 50% 0%, rgba(201, 162, 75, 0.055), transparent 70%),
-      linear-gradient(180deg, #1a1721 0%, #151319 48%, #110f15 100%);
+      linear-gradient(90deg, rgba(224, 189, 111, 0.48), rgba(224, 189, 111, 0.48)) top left / 10px 1px no-repeat,
+      linear-gradient(180deg, rgba(224, 189, 111, 0.48), rgba(224, 189, 111, 0.48)) top left / 1px 10px no-repeat,
+      linear-gradient(90deg, rgba(224, 189, 111, 0.48), rgba(224, 189, 111, 0.48)) top right / 10px 1px no-repeat,
+      linear-gradient(180deg, rgba(224, 189, 111, 0.48), rgba(224, 189, 111, 0.48)) top right / 1px 10px no-repeat,
+      linear-gradient(90deg, rgba(201, 162, 75, 0.36), rgba(201, 162, 75, 0.36)) bottom left / 10px 1px no-repeat,
+      linear-gradient(180deg, rgba(201, 162, 75, 0.36), rgba(201, 162, 75, 0.36)) bottom left / 1px 10px no-repeat,
+      linear-gradient(90deg, rgba(201, 162, 75, 0.36), rgba(201, 162, 75, 0.36)) bottom right / 10px 1px no-repeat,
+      linear-gradient(180deg, rgba(201, 162, 75, 0.36), rgba(201, 162, 75, 0.36)) bottom right / 1px 10px no-repeat,
+      radial-gradient(ellipse 92% 30% at 50% 0%, rgba(201, 162, 75, 0.065), transparent 68%),
+      linear-gradient(180deg, #1b1722 0%, #15121a 48%, #100e15 100%);
     border: 1px solid rgba(138, 109, 47, 0.58);
     box-shadow: var(--shadow-stone-panel);
     position: relative;
@@ -168,41 +179,43 @@
   .stone-panel::before {
     content: "";
     position: absolute;
-    inset: 1px;
+    inset: 2px;
     pointer-events: none;
-    border: 1px solid rgba(201, 162, 75, 0.1);
+    border: 1px solid rgba(201, 162, 75, 0.09);
     border-radius: inherit;
   }
 
   .stone-panel::after {
     content: "";
     position: absolute;
-    inset-inline: 12%;
+    inset-inline: 16%;
     top: -1px;
     height: 1px;
     pointer-events: none;
     background: linear-gradient(
       90deg,
       transparent 0%,
-      rgba(224, 189, 111, 0.55) 50%,
+      rgba(224, 189, 111, 0.65) 50%,
       transparent 100%
     );
   }
 
   /* Raised inner stone card */
   .stone-card {
-    background: linear-gradient(180deg, #211d28 0%, #1a1720 100%);
-    border: 1px solid rgba(138, 109, 47, 0.35);
+    background:
+      radial-gradient(ellipse 85% 45% at 50% 0%, rgba(201, 162, 75, 0.045), transparent 70%),
+      linear-gradient(180deg, #221e2a 0%, #191620 100%);
+    border: 1px solid rgba(138, 109, 47, 0.38);
     box-shadow:
-      0 4px 14px rgba(0, 0, 0, 0.5),
-      inset 0 1px 0 rgba(255, 240, 200, 0.07),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.7);
+      0 4px 16px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 240, 200, 0.08),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.72);
   }
 
   /* Recessed stone well for grids, inputs, and stat blocks */
   .stone-inset {
-    background: linear-gradient(180deg, #09080b 0%, #0e0c11 100%);
-    border: 1px solid rgba(138, 109, 47, 0.25);
+    background: linear-gradient(180deg, #08070a 0%, #0e0c12 100%);
+    border: 1px solid rgba(138, 109, 47, 0.28);
     box-shadow: var(--shadow-stone-inset);
   }
 
@@ -214,10 +227,112 @@
       90deg,
       transparent 0%,
       rgba(138, 109, 47, 0.35) 18%,
-      rgba(201, 162, 75, 0.8) 50%,
+      rgba(201, 162, 75, 0.82) 50%,
       rgba(138, 109, 47, 0.35) 82%,
       transparent 100%
     );
+  }
+
+  /* Ornate gothic divider featuring a forged central diamond crest */
+  .gold-divider-ornate {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 12px;
+  }
+
+  .gold-divider-ornate::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(138, 109, 47, 0.35) 18%,
+      rgba(201, 162, 75, 0.78) 50%,
+      rgba(138, 109, 47, 0.35) 82%,
+      transparent 100%
+    );
+  }
+
+  .gold-divider-ornate::after {
+    content: "";
+    position: relative;
+    z-index: 1;
+    width: 7px;
+    height: 7px;
+    transform: rotate(45deg);
+    background: linear-gradient(135deg, #f3dc9b 0%, #b88c34 60%, #6d5019 100%);
+    border: 1px solid rgba(255, 240, 196, 0.55);
+    box-shadow: 0 0 10px rgba(201, 162, 75, 0.55);
+  }
+
+  /* Active Sanctuary navigation tab with subtle warm torch illumination */
+  .tab-sanctuary-active {
+    background: linear-gradient(180deg, rgba(201, 162, 75, 0.14) 0%, rgba(30, 26, 36, 0.92) 100%);
+    border-bottom-color: var(--gold-bright);
+    color: var(--gold-bright);
+    box-shadow:
+      inset 0 1px 0 rgba(224, 189, 111, 0.25),
+      0 2px 12px -4px rgba(224, 189, 111, 0.38);
+  }
+
+  /* Authentic Diablo Glass Life & Mana Crystal Orbs */
+  .sanctuary-orb {
+    position: relative;
+    width: 48px;
+    height: 48px;
+    border-radius: 9999px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: radial-gradient(circle at 50% 60%, #140f17 0%, #070509 100%);
+    border: 2px solid rgba(170, 134, 60, 0.72);
+    box-shadow:
+      0 4px 14px rgba(0, 0, 0, 0.8),
+      inset 0 0 10px rgba(0, 0, 0, 0.9),
+      0 0 0 1px rgba(0, 0, 0, 0.85);
+  }
+
+  .sanctuary-orb-fill {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    transition: height 260ms cubic-bezier(0.25, 0.8, 0.25, 1);
+  }
+
+  .sanctuary-orb-life .sanctuary-orb-fill {
+    background:
+      radial-gradient(circle at 38% 30%, rgba(255, 135, 135, 0.65) 0%, transparent 45%),
+      linear-gradient(180deg, #e03a3f 0%, #a5181f 55%, #5b090e 100%);
+    box-shadow:
+      inset 0 2px 6px rgba(255, 175, 175, 0.45),
+      0 -2px 10px rgba(217, 56, 58, 0.55);
+  }
+
+  .sanctuary-orb-mana .sanctuary-orb-fill {
+    background:
+      radial-gradient(circle at 38% 30%, rgba(160, 198, 255, 0.65) 0%, transparent 45%),
+      linear-gradient(180deg, #4b82f0 0%, #244eb3 55%, #102461 100%);
+    box-shadow:
+      inset 0 2px 6px rgba(180, 214, 255, 0.45),
+      0 -2px 10px rgba(92, 140, 255, 0.55);
+  }
+
+  .sanctuary-orb::after {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    border-radius: 9999px;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 46% 30% at 32% 24%, rgba(255, 255, 255, 0.4), transparent 72%),
+      radial-gradient(circle at 50% 50%, transparent 58%, rgba(0, 0, 0, 0.65) 100%);
+  }
+
+  .sanctuary-emblem-pulse {
+    animation: th4-ember-pulse 4.5s ease-in-out infinite;
   }
 
   /* Hammered-gold action button */
@@ -445,10 +560,27 @@
   }
 }
 
+@keyframes th4-ember-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 18px rgba(201, 162, 75, 0.22),
+      0 0 36px rgba(158, 31, 36, 0.14),
+      inset 0 0 14px rgba(201, 162, 75, 0.12);
+  }
+  50% {
+    box-shadow:
+      0 0 26px rgba(224, 189, 111, 0.38),
+      0 0 46px rgba(185, 38, 44, 0.26),
+      inset 0 0 18px rgba(224, 189, 111, 0.22);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-toast-in,
   .animate-modal-in,
-  .animate-backdrop-in {
+  .animate-backdrop-in,
+  .sanctuary-emblem-pulse {
     animation: none !important;
   }
 }

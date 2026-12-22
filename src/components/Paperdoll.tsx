@@ -464,15 +464,26 @@ export function Paperdoll({
 
       {/* Symmetric 5-Col × 6-Row Gothic Paperdoll Well */}
       <div className="stone-inset relative overflow-hidden rounded-md p-2.5">
-        {/* Subtle decorative corner runes / silhouette backdrop */}
+        {/* Subtle Sanctuary torchlight aura & etched warrior torso silhouette watermark */}
         <div
-          className="pointer-events-none absolute inset-0 rounded-md opacity-20"
+          className="pointer-events-none absolute inset-0 rounded-md opacity-25"
           style={{
             background:
-              'radial-gradient(ellipse 46% 58% at 50% 48%, rgba(201, 162, 75, 0.24), transparent 72%)',
+              'radial-gradient(ellipse 52% 62% at 50% 46%, rgba(201, 162, 75, 0.22), transparent 72%)',
           }}
           aria-hidden="true"
         />
+        <svg
+          viewBox="0 0 220 260"
+          className="pointer-events-none absolute inset-0 m-auto h-[88%] w-[88%] text-gold opacity-[0.08]"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          {/* Classic Diablo armored hero silhouette framing Head, Shoulders, Chest, Gauntlets & Belt */}
+          <circle cx="110" cy="40" r="21" />
+          <path d="M110 66c-28 0-48 12-56 26l-10 38c-2 8 3 14 11 14h10l6-24 6 58c1 8 6 12 13 12h40c7 0 12-4 13-12l6-58 6 24h10c8 0 13-6 11-14l-10-38c-8-14-28-26-56-26z" />
+          <path d="M78 196h64l8 48c1 7-4 12-11 12h-18l-8-34h-6l-8 34H81c-7 0-12-5-11-12l8-48z" />
+        </svg>
 
         <div
           className="relative grid w-full gap-1.5"
@@ -519,7 +530,7 @@ export function Paperdoll({
       </div>
 
       {/* Weapon Swap Bar (4 slots: Set 1 L/R, Set 2 L/R) */}
-      <hr className="gold-divider my-3.5" />
+      <div className="gold-divider-ornate my-3" aria-hidden="true" />
 
       <div>
         <div className="mb-2 flex items-center justify-between gap-2">

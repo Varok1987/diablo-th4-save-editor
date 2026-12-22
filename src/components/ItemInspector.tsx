@@ -409,20 +409,30 @@ export function ItemInspector({
       }
     >
       <div className="flex flex-col gap-4">
-        {/* Gothic Item Preview Card */}
+        {/* Gothic Relic Item Preview Card */}
         <div
-          className={`diablo-tooltip rounded-md border px-4 py-4 text-left ${rarityMeta.borderClass}`}
+          className={`diablo-tooltip relative overflow-hidden rounded-md border px-4 py-4 text-left ${rarityMeta.borderClass}`}
           style={{
-            boxShadow: `var(--shadow-tooltip), inset 0 0 24px ${rarityMeta.hex}14`,
+            background: `radial-gradient(ellipse 90% 42% at 50% 0%, ${rarityMeta.hex}18 0%, rgba(16, 14, 21, 0.97) 58%, rgba(10, 9, 13, 0.99) 100%)`,
+            boxShadow: `var(--shadow-tooltip), inset 0 0 28px ${rarityMeta.hex}18`,
           }}
         >
+          {/* Glowing Rarity Crown Bar */}
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
+            style={{
+              background: `linear-gradient(90deg, transparent 5%, ${rarityMeta.hex}cc 50%, transparent 95%)`,
+            }}
+            aria-hidden="true"
+          />
+
           <div className="flex items-start gap-3">
-            {/* Carved Dark-Stone Item Portrait Frame */}
+            {/* Carved Dark-Stone Backlit Item Pedestal */}
             <div
-              className={`stone-inset flex h-20 w-16 shrink-0 items-center justify-center rounded border ${rarityMeta.borderClass}`}
+              className={`stone-inset relative flex h-20 w-16 shrink-0 items-center justify-center rounded border ${rarityMeta.borderClass}`}
               style={{
-                background: `radial-gradient(circle at 50% 42%, ${rarityMeta.hex}22 0%, #09080b 78%)`,
-                boxShadow: `var(--shadow-stone-inset), 0 0 12px ${rarityMeta.hex}24`,
+                background: `radial-gradient(circle at 50% 45%, ${rarityMeta.hex}32 0%, rgba(12, 10, 16, 0.96) 76%)`,
+                boxShadow: `var(--shadow-stone-inset), 0 0 18px ${rarityMeta.hex}34`,
               }}
             >
               <PkItemSprite
