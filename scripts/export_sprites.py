@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Static Sprite Atlas Exporter for Diablo: The Hell 4 (v0.869).
+Static Sprite Atlas Exporter for Diablo: The Hell 4 (v0.872).
 
 Extracts all authentic Diablo / TH4 inventory item sprites referenced by
 public/data/items.json and public/data/uniques.json directly from E:\\Diablo\\TH4data.mor
@@ -8,7 +8,7 @@ and E:\\Diablo\\TH4.exe (100% read-only on the game directory), decodes Diablo .
 frames bottom-up with levels\\towndata\\town.pal, packs them shelf-by-shelf into lossless
 WebP sprite atlases (public/sprites/atlas_*.webp), and writes public/sprites/manifest.json.
 
-Verified against TH4.exe v0.869 disassembly:
+Verified against TH4.exe v0.872 disassembly:
   - GetObjCursCel (0x01E30F64) & InitCursor (0x01E5AFEE):
       idx = iCurs + 12 (1-based CEL frame index)
         1..179   -> Data\\Inv\\invobj1.CEL     (frame_0based = idx - 1,   180 frames)
@@ -42,11 +42,11 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "public" / "data"
 SPRITES_DIR = PROJECT_ROOT / "public" / "sprites"
 
-TH4_VERSION = "0.869"
+TH4_VERSION = "0.872"
 
-# Verified TH4.exe v0.869 VAs for static vanilla InvItemWidth / InvItemHeight tables (idx 0..179)
-VA_INV_ITEM_WIDTH = 0x031BCD98
-VA_INV_ITEM_HEIGHT = 0x031BF0C0
+# Verified TH4.exe v0.872 VAs for static vanilla InvItemWidth / InvItemHeight tables (idx 0..179)
+VA_INV_ITEM_WIDTH = 0x0321FDC8
+VA_INV_ITEM_HEIGHT = 0x032220F0
 STATIC_INV_DIM_COUNT = 180
 
 # Exact TH4data.mor archive entries verified at 0x01E5AFEE..0x01E5B076
@@ -763,7 +763,7 @@ def export_sprites(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Export TH4 v0.869 item sprites to lossless WebP atlases.")
+    parser = argparse.ArgumentParser(description="Export TH4 v0.872 item sprites to lossless WebP atlases.")
     parser.add_argument(
         "game_path",
         nargs="?",

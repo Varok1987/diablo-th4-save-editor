@@ -102,7 +102,7 @@ describe('TH4 Codec (Broken D1 SHA-0 + MSVC srand(0x7058))', () => {
   });
 });
 
-describe('Real TH4 v0.869 save archive (tests/fixtures/th4sp_0.ssv)', () => {
+describe('Real TH4 save archive (tests/fixtures/th4sp_0.ssv)', () => {
   const fixtureRaw = loadFixtureBytes();
 
   it('parses MPQ v1 header and decodes all 10/10 internal files with valid SHA-0 checksums', () => {

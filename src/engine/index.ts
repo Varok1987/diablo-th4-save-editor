@@ -1,5 +1,5 @@
 /**
- * Unified browser-native Diablo: The Hell 4 (v0.869) Save Archive Engine.
+ * Unified browser-native Diablo: The Hell 4 (v0.872) Save Archive Engine.
  *
  * Exports:
  *   - PKWARE DCL binary `pkwareExplode` / `pkwareImplode`
@@ -38,6 +38,6 @@ export function getEngineStatus(): EngineStatus {
   return {
     ready: true,
     stage: 'complete',
-    message: 'TH4 v0.869 MPQ, codec, hero, item, socket & sanitizer engine ready.',
+    message: 'TH4 v0.872 MPQ, codec, hero, item, socket & sanitizer engine ready.',
   };
 }

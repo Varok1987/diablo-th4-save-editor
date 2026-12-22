@@ -6,7 +6,7 @@
  *   - Weapon Swap (`wpnswp`): `256B` (`4 * 64B`)
  *   - Spell Hotkeys (`spellhotkeys`): `192B` (`0xC0`)
  *
- * Verified against `TH4.exe` v0.869 disassembly (#168 & #170).
+ * Verified against `TH4.exe` v0.872 disassembly (#168, #170 & #251).
  * NOTE: Header ints & page counts in `trans` and `*stash` are BIG-ENDIAN (`SaveUInt`/`LoadUInt`),
  * while grid `int16_t` cells and `PkItemStruct` entries are LITTLE-ENDIAN!
  */

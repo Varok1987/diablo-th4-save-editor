@@ -197,8 +197,8 @@ async function generateTemplarSample(catalogs: GameCatalogs, fixtureBytes: Uint8
     additionalHeroData: initialSave.additionalHeroData
       ? {
           ...initialSave.additionalHeroData,
-          createdVersion: 'v0.869',
-          lastSavedVersion: 'v0.869',
+          createdVersion: 'v0.872',
+          lastSavedVersion: 'v0.872',
           unlockedStashTabs: 100,
           currentStashTab: 0,
           rawBuffer: initialSave.additionalHeroData.rawBuffer.slice(),
@@ -522,8 +522,8 @@ async function generateBowArcherSample(
     additionalHeroData: initialSave.additionalHeroData
       ? {
           ...initialSave.additionalHeroData,
-          createdVersion: 'v0.869',
-          lastSavedVersion: 'v0.869',
+          createdVersion: 'v0.872',
+          lastSavedVersion: 'v0.872',
           unlockedStashTabs: 100,
           currentStashTab: 0,
           rawBuffer: initialSave.additionalHeroData.rawBuffer.slice(),

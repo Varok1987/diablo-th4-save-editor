@@ -315,7 +315,7 @@ describe('PkItem 64-byte codec, item spawners & 6-socket gem insertion', () => {
   });
 });
 
-describe('Real v0.869 save fixture (th4sp_0.ssv) bit-exact round-trip', () => {
+describe('Real TH4 v31 save fixture (th4sp_0.ssv) bit-exact round-trip', () => {
   const streams = loadFixtureStreams();
 
   it('round-trips sphero (11,817B) 100% bit-exact and preserves mutations cleanly', () => {
@@ -909,7 +909,7 @@ describe('Async browser catalog loader & O(1) lookup maps', () => {
 
   it('gracefully loads optional builds.json and indexes synergyById, gcTraitByBit, and perkById', async () => {
     const sampleBuilds = {
-      version: '0.869',
+      version: '0.872',
       memSpellBitOffset: -1,
       synergies: [{ id: 1, name: 'All-Rounder', description: '+25 to all max stats', statNote: '+100 sum' }],
       gcTraits: [{ bit: 8, maskHex: '0x100', name: 'Scholar', description: 'Magic focus' }],

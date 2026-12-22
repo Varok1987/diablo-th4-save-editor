@@ -3,7 +3,7 @@
  * and `ValidateSpellClassMasks` (`0x01FC8B9F`) validator & safe-clamper.
  *
  * Every cap, formula, synergy modifier, and trait override is directly derived from
- * `E:\Diablo\TH4.exe` v0.869 disassembly (Phase 1B Spec Section 4).
+ * `E:\Diablo\TH4.exe` v0.872 disassembly (Phase 1B Spec Section 4).
  */
 
 import type { ClassData, SubclassEntry } from '../types/catalog';

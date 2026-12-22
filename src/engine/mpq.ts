@@ -1,5 +1,5 @@
 /**
- * Storm MPQ v1 Archive Parser & Builder for Diablo: The Hell 4 (v0.869).
+ * Storm MPQ v1 Archive Parser & Builder for Diablo: The Hell 4 (v0.872).
  *
  * Exact TH4 `mpqapi.cpp` (`0x01F94D30..0x01F95880`) layout:
  *   - Header `0x00..0x20` (`MPQ\x1a`, hdr=0x20, fmt_ver=0, blk_shift=3 -> 4096B sectors)

@@ -1,32 +1,31 @@
 #!/usr/bin/env python3
 """
-Static Builds Catalog Exporter for Diablo: The Hell 4 (v0.869).
+Static Builds Catalog Exporter for Diablo: The Hell 4 (v0.872).
 
 Extracts Synergies/Traits, Game Changers, Perks (including Synergies & Black Death Symptoms),
 and Spell Bit Mapping directly from E:\\Diablo\\TH4.exe on disk (100% read-only, pure Python
 stdlib, zero runtime RAM / Cheat Engine needed) and writes:
   - public/data/builds.json
 
-Verified against TH4.exe v0.869 static disassembly:
-  - Spell Bit Mapping: ValidateSpellClassMasks (0x01FC8B9F) & UnPackPlayer_V26 (0x01FE2230)
+Verified against TH4.exe v0.872 static disassembly:
+  - Spell Bit Mapping:
       spellId 1..61 -> HeroData.spellLevels[spellId], memSpells bit = (1n << BigInt(spellId - 1))
       -> memSpellBitOffset = -1; spelldata[62] is zero sentinel (no spell IDs > 61).
   - Character Traits (HeroData.synergySlots[4] @ +0x2AC5, plr+0x14E0A):
       IDs 1..112 (0x01..0x70), 0 = None.
-      GetTraitName (0x0205068A, jt 0x02050AE6),
-      GetTraitDesc1 (0x0204F948, jt 0x0204FD9C, positive effect),
-      GetTraitDesc2 (0x02050E32, jt 0x02051286, drawback),
-      GetTraitSubclassMask (0x0204F4BF, idx 0x0204F7EF, jt 0x0204F6CF).
+      GetTraitName (jt 0x0209B43B),
+      GetTraitDesc1 (jt 0x0209A6F1, positive effect),
+      GetTraitDesc2 (jt 0x0209BBDB, drawback),
+      GetTraitSubclassMask (idx 0x0209A144, jt 0x0209A024).
   - Game Changers (HeroData.gcTraitsMask @ +0x2DFD, plr+0x1654D..0x16554):
       29 flags (gcId 1..29 -> bit = gcId - 1 = 0..28, mask 0x1..0x10000000).
-      GC_list_build (0x01D01B99), English names @ 0x031C9458[1..29],
-      English descriptions @ 0x031C94D0[1..29].
+      English names @ 0x0322C488[1..29], English descriptions @ 0x0322C500[1..29].
   - Perks / Synergies / Symptoms (HeroData.perks[800] @ +0x2ADD, plr+0x1622D):
-      Array of 762 (0x2FA) entries, stride 0x3639 (13,881 B) at 0x031DC708:
-        - Perks (0..205): static .data prefix + C++ ctor 0x01C25995..0x01C82D80
-        - Synergies (400..483): copied from 0x03E28648 (84 entries), ctor 0x01C9A2B0..0x01CABB65
-        - Symptoms (750..761): copied from 0x03DF7780 (12 entries, fully static in .data)
-      InitPerksSystem (0x01FB99BE) computes maxRank = consecutive ranks[0..149] with minLvl != 0.
+      Array of 762 (0x2FA) entries, stride 0x3639 (13,881 B) at 0x0323F788:
+        - Perks (0..205): static .data prefix + C++ ctor 0x01C3F36A..0x01C9C755
+        - Synergies (400..483): copied from 0x03E8B6C8 (84 entries), ctor 0x01CB3C85..0x01CC553A
+        - Symptoms (750..761): copied from 0x03E5A800 (12 entries, fully static in .data)
+      InitPerksSystem computes maxRank = consecutive ranks[0..149] with minLvl != 0.
 
 Usage:
   python scripts/export_builds.py [path/to/TH4.exe]
@@ -45,21 +44,21 @@ DEFAULT_EXE = r"E:\Diablo\TH4.exe"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUT_FILE = PROJECT_ROOT / "public" / "data" / "builds.json"
 
-# Verified TH4 v0.869 Virtual Addresses
-TH4_VERSION = "0.869"
-MEM_SPELL_BIT_OFFSET = -1  # ValidateSpellClassMasks 0x01FC8C0C: lea eax, [esi - 1]; bts ecx, eax
+# Verified TH4 v0.872 Virtual Addresses
+TH4_VERSION = "0.872"
+MEM_SPELL_BIT_OFFSET = -1  # ValidateSpellClassMasks: lea eax, [esi - 1]; bts ecx, eax
 
 # Traits (HeroData.synergySlots[4], IDs 1..112 = 0x01..0x70)
-VA_TRAIT_NAME_JT = 0x02050AE6
-VA_TRAIT_DESC1_JT = 0x0204FD9C
-VA_TRAIT_DESC2_JT = 0x02051286
-VA_TRAIT_MASK_IDX = 0x0204F7EF
-VA_TRAIT_MASK_JT = 0x0204F6CF
+VA_TRAIT_NAME_JT = 0x0209B43B
+VA_TRAIT_DESC1_JT = 0x0209A6F1
+VA_TRAIT_DESC2_JT = 0x0209BBDB
+VA_TRAIT_MASK_IDX = 0x0209A144
+VA_TRAIT_MASK_JT = 0x0209A024
 TRAIT_MAX_ID = 0x70  # 112
 
 # Game Changers (HeroData.gcTraitsMask, gcId 1..29 -> bit 0..28)
-VA_GC_NAMES = 0x031C9458
-VA_GC_DESCS = 0x031C94D0
+VA_GC_NAMES = 0x0322C488
+VA_GC_DESCS = 0x0322C500
 GC_COUNT = 29
 
 # Perks / Synergies / Symptoms (HeroData.perks[800], stride 0x3639)
@@ -67,23 +66,23 @@ PERK_STRIDE = 0x3639
 RANK_STRIDE = 0x5C
 MAX_RANKS_CAP = 150
 
-VA_PERKS_BASE = 0x031DC708
+VA_PERKS_BASE = 0x0323F788
 PERKS_COUNT = 206  # 0..205
-VA_PERKS_CTOR_START = 0x01C25995
-VA_PERKS_CTOR_END = 0x01C82D80
+VA_PERKS_CTOR_START = 0x01C3F36A
+VA_PERKS_CTOR_END = 0x01C9C755
 
-VA_SYNERGIES_SRC = 0x03E28648
+VA_SYNERGIES_SRC = 0x03E8B6C8
 SYNERGIES_COUNT = 84  # mapped to 400..483
 SYNERGIES_BASE_ID = 400
-VA_SYNERGIES_CTOR_START = 0x01C9A2B0
-VA_SYNERGIES_CTOR_END = 0x01CABB65
+VA_SYNERGIES_CTOR_START = 0x01CB3C85
+VA_SYNERGIES_CTOR_END = 0x01CC553A
 
-VA_SYMPTOMS_SRC = 0x03DF7780
+VA_SYMPTOMS_SRC = 0x03E5A800
 SYMPTOMS_COUNT = 12  # mapped to 750..761
 SYMPTOMS_BASE_ID = 750
 
-VA_MEMSET_THUNK = 0x018BB7D3
-VA_CHKSTK_THUNK = 0x018BE72B
+VA_MEMSET_THUNK = 0x018D4BCA
+VA_CHKSTK_THUNK = 0x018D7C7B
 
 # Subclass bit -> base class (0..5) mapping (31 subclasses from GetSubclassId 0x01E3166F)
 SUBCLASS_TO_CLASS: tuple[int, ...] = (

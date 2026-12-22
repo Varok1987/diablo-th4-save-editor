@@ -95,8 +95,8 @@ function formatSpawnTargetLabel(target: SpawnTargetContainer, stashPage?: number
 
 function createDefaultAdditionalHeroData(unlockedStashTabs: number): AdditionalHeroData {
   return {
-    createdVersion: 'v0.869',
-    lastSavedVersion: 'v0.869',
+    createdVersion: 'v0.872',
+    lastSavedVersion: 'v0.872',
     unlockedStashTabs,
     currentStashTab: 0,
     rawBuffer: new Uint8Array(ADDITIONAL_HERO_DATA_SIZE),
@@ -189,7 +189,7 @@ export function App() {
     };
   }, []);
 
-  // Load TH4 v0.869 JSON catalogs on mount
+  // Load TH4 v0.872 JSON catalogs on mount
   useEffect(() => {
     let cancelled = false;
     const base = import.meta.env.BASE_URL || './';
@@ -823,7 +823,7 @@ export function App() {
       <footer className="mt-auto border-t border-gold-dim/25 bg-obsidian/80 px-4 py-4 text-center text-xs text-rune">
         <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span>
-            TH4 v0.869 · 100% Client-Side Browser Engine · Always back up your{' '}
+            TH4 v0.872 · 100% Client-Side Browser Engine · Always back up your{' '}
             <span className="font-mono text-ash">.ssv</span> before replacing
           </span>
           <span className="text-gold-muted" aria-hidden="true">

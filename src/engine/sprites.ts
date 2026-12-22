@@ -1,5 +1,5 @@
 /**
- * Browser-native Sprite Atlas Engine for Diablo: The Hell 4 (v0.869).
+ * Browser-native Sprite Atlas Engine for Diablo: The Hell 4 (v0.872).
  *
  * Loads `public/sprites/manifest.json` (exported by `scripts/export_sprites.py`)
  * and resolves TH4 `iCurs` / `cursOverride` indices into exact lossless WebP

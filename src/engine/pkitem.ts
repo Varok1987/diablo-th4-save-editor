@@ -1,9 +1,9 @@
 /**
  * 64-byte (`0x40`) `PkItemStruct` binary parser, serializer, item spawners,
- * and socket/gem helpers for Diablo: The Hell 4 (v0.869, Save Version 31 / `0x1F`).
+ * and socket/gem helpers for Diablo: The Hell 4 (v0.872, Save Version 31 / `0x1F`).
  *
  * Verified against `PackItem_64B` (`0x01F95D52`), `UnPackItem_64B` (`0x01FDFFEB`),
- * `RecreateItem` (`0x01E3CD49..0x01E3D176`), and live v0.869 `.ssv` saves.
+ * `RecreateItem` (`0x01E3CD49..0x01E3D176`), and live v0.872 `.ssv` saves.
  */
 
 import type { GemEntry, ItemDataEntry, UniqueEntry } from '../types/catalog';
@@ -11,8 +11,8 @@ import type { FixedTuple5, FixedTuple6, PkItem } from '../types/save';
 
 export const PKITEM_SIZE = 0x40; // 64 bytes
 export const EMPTY_ITEM_INDEX = 0xffff;
-export const ITEM_DATA_COUNT = 2895; // [0x030D9794] in v0.869
-export const CURRENT_ITEM_VER = 7; // Native v0.869 item format version (RecreateItem checks >= 5 vs < 5)
+export const ITEM_DATA_COUNT = 2895; // [0x0313C794] in v0.872
+export const CURRENT_ITEM_VER = 7; // Native v0.872 item format version (RecreateItem checks >= 5 vs < 5)
 export const CURRENT_SAVE_VER = 0x1f; // 31
 
 export const GOLD_ITEM_INDEX = 0;

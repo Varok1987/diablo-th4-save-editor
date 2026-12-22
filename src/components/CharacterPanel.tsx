@@ -267,7 +267,7 @@ export function CharacterPanel({
       <StonePanel
         className="lg:col-span-2"
         title="CheckStatsSanitizer Guard"
-        subtitle="Real-time TH4 v0.869 anti-cheat & cap verification"
+        subtitle="Real-time TH4 v0.872 anti-cheat & cap verification"
         headerRight={
           <button
             type="button"

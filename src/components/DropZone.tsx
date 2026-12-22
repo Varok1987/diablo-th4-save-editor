@@ -122,7 +122,7 @@ export function DropZone({
             <Flame className="h-8 w-8" aria-hidden="true" />
           </div>
           <p className="font-mono text-[11px] tracking-[0.26em] text-gold-dim uppercase">
-            Sanctuary Archive Utility · v0.869
+            Sanctuary Archive Utility · v0.872
           </p>
           <h1 className="text-gold-engraved mt-1.5 text-3xl font-bold tracking-wider sm:text-4xl">
             Diablo: The Hell 4 — Save Editor
@@ -155,7 +155,7 @@ export function DropZone({
               </span>
             ) : (
               <span className="font-mono text-[11px] text-ash">
-                Loading TH4 v0.869 item, unique &amp; gem catalogs...
+                Loading TH4 v0.872 item, unique &amp; gem catalogs...
               </span>
             )}
           </div>

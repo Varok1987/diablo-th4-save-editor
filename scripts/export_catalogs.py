@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Static Catalog Exporter for Diablo: The Hell 4 (v0.869).
+Static Catalog Exporter for Diablo: The Hell 4 (v0.872).
 
 Extracts all 4 game data catalogs directly from E:\\Diablo\\TH4.exe on disk
 (zero runtime RAM / Cheat Engine needed, 100% Python stdlib) and writes them to
 public/data/:
-  - public/data/items.json    (2895 ItemData entries, emulated from static C++ ctor 0x01A06C56..0x01B7315E)
-  - public/data/uniques.json  (4926 UniqueList entries @ 0x03FC3FF8 + 26 SetList entries @ 0x041B6F18)
-  - public/data/gems.json     (120 GemTable entries @ 0x031B8158 with exact weapon/armor tooltip strings)
+  - public/data/items.json    (2895 ItemData entries, emulated from static C++ ctor 0x01A20606..0x01B8CB0E)
+  - public/data/uniques.json  (4926 UniqueList entries @ 0x04027078 + 26 SetList entries @ 0x04219F98)
+  - public/data/gems.json     (120 GemTable entries @ 0x0321B188 with exact weapon/armor tooltip strings)
   - public/data/classes.json  (6 classes, 31 subclasses, Normal/Classic XP tables, 16 game modes)
 
 Usage:
@@ -28,38 +28,38 @@ DEFAULT_EXE = r"E:\Diablo\TH4.exe"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = PROJECT_ROOT / "public" / "data"
 
-# Verified TH4 v0.869 Virtual Addresses
-VA_ITEM_DATA_PTR = 0x030D9790
-VA_ITEM_DATA_COUNT = 0x030D9794
-VA_ITEM_DATA_RAW = 0x030D97A0
+# Verified TH4 v0.872 Virtual Addresses
+VA_ITEM_DATA_PTR = 0x0313C790
+VA_ITEM_DATA_COUNT = 0x0313C794
+VA_ITEM_DATA_RAW = 0x0313C7A0
 ITEM_STRIDE = 0xDE
-VA_ITEM_CTOR_START = 0x01A06C56
-VA_ITEM_CTOR_END = 0x01B7315F
-VA_MEMSET_THUNK_TARGET = 0x0214FB10
+VA_ITEM_CTOR_START = 0x01A20606
+VA_ITEM_CTOR_END = 0x01B8CB0F
+VA_MEMSET_THUNK_TARGET = 0x02199F50
 
-VA_INV_ITEM_WIDTH = 0x031BCD98
-VA_INV_ITEM_HEIGHT = 0x031BF0C0
+VA_INV_ITEM_WIDTH = 0x0321FDC8
+VA_INV_ITEM_HEIGHT = 0x032220F0
 INV_DIM_COUNT = 9000
 CEL_TH2_PATH = r"data\inv\TH2objcurs.cel"
-CEL_TH2_START_IDX = 0x00B4  # 180 (verified at 0x01E5B05B)
+CEL_TH2_START_IDX = 0x00B4  # 180
 CEL_TH3_PATH = r"data\inv\TH3objcurs.cel"
-CEL_TH3_START_IDX = 0x0F39  # 3897 (verified at 0x01E5B06B)
+CEL_TH3_START_IDX = 0x0F39  # 3897
 
-VA_UNIQUE_LIST_PTR = 0x03FC3FF0
-VA_UNIQUE_LIST_COUNT = 0x03FC3FF4
+VA_UNIQUE_LIST_PTR = 0x04027070
+VA_UNIQUE_LIST_COUNT = 0x04027074
 UNIQUE_STRIDE = 0x14E
 
-VA_SET_LIST = 0x041B6F18
-VA_SET_COUNT = 0x02E685F4
+VA_SET_LIST = 0x04219F98
+VA_SET_COUNT = 0x02EC9A84
 SET_STRIDE = 0x30E
 
-VA_GEM_TABLE = 0x031B8158
+VA_GEM_TABLE = 0x0321B188
 GEM_COUNT = 120
 GEM_STRIDE = 0x15
-VA_ELEMENT_NAMES = 0x031C4D4C
-VA_MONSTER_CLASS_NAMES = 0x031C4D68
-VA_WEAPON_TYPE_NAMES = 0x031C4D78
-VA_ATTR_NAMES = 0x031C4D94
+VA_ELEMENT_NAMES = 0x03227D7C
+VA_MONSTER_CLASS_NAMES = 0x03227D98
+VA_WEAPON_TYPE_NAMES = 0x03227DA8
+VA_ATTR_NAMES = 0x03227DC4
 
 UNIQUE_AFFIX_OFFSET = 0x22
 UNIQUE_MAX_AFFIXES = 20
@@ -112,24 +112,24 @@ BASE_ACTION_NAMES: tuple[str, ...] = (
     "Randomly increased life stealing",
 )
 
-VA_CLASS_TABLE = 0x03FC1218
+VA_CLASS_TABLE = 0x04024298
 CLASS_COUNT = 6
 CLASS_STRIDE = 0x5A
 
-VA_SUBCLASS_TABLE = 0x03FC1438
+VA_SUBCLASS_TABLE = 0x040244B8
 SUBCLASS_COUNT = 31
 SUBCLASS_STRIDE = 0x38
 
-VA_EXP_NORMAL = 0x03FC06B0
+VA_EXP_NORMAL = 0x04023730
 EXP_NORMAL_COUNT = 152
-VA_EXP_CLASSIC = 0x03FC0B68
+VA_EXP_CLASSIC = 0x04023BE8
 EXP_CLASSIC_COUNT = 52
 
-VA_GAME_MODE_TABLE = 0x031C95C1
+VA_GAME_MODE_TABLE = 0x0322C5F1
 GAME_MODE_COUNT = 16
 GAME_MODE_STRIDE = 9
 
-VA_SPELL_DATA = 0x03F7FCB0
+VA_SPELL_DATA = 0x03FE2D30
 SPELL_COUNT = 62  # 0 = sentinel, 1..61 = active spells
 SPELL_STRIDE = 0x42
 
@@ -246,7 +246,7 @@ def emulate_item_data(pe: PEImage) -> list[bytes]:
     """
     item_count = pe.read_u32(VA_ITEM_DATA_COUNT)
     if item_count != 2895:
-        raise RuntimeError(f"Unexpected ItemDataCount={item_count} (expected 2895 for TH4 v0.869)")
+        raise RuntimeError(f"Unexpected ItemDataCount={item_count} (expected 2895 for TH4 v0.872)")
 
     item_end = VA_ITEM_DATA_RAW + item_count * ITEM_STRIDE
     buf = bytearray(pe.read_va(VA_ITEM_DATA_RAW, item_count * ITEM_STRIDE))
@@ -1433,7 +1433,7 @@ def export_all(exe_path: str | Path, mor_path: str | Path | None = None) -> None
         ("gems.json", gems),
         ("classes.json", classes_payload),
     ]
-    print(f"Extracted TH4 v0.869 catalogs from {exe_path} in {time.time() - t0:.2f}s:")
+    print(f"Extracted TH4 v0.872 catalogs from {exe_path} in {time.time() - t0:.2f}s:")
     for fname, obj in outputs:
         out_path = OUT_DIR / fname
         txt = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)

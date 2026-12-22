@@ -1,6 +1,6 @@
 /**
  * `PkPlayerStruct` (`sphero` / `mphero` / `clhero` / `cphero` / etc.) binary parser & serializer
- * for Diablo: The Hell 4 (v0.869, `0x2E29` = 11,817 bytes, Save Version 31 / `0x1F`).
+ * for Diablo: The Hell 4 (v0.872, `0x2E29` = 11,817 bytes, Save Version 31 / `0x1F`).
  *
  * Verified bit-exact against `PackPlayer` (`0x01FE2A2D`), `UnPackPlayer_V26` (`0x01FE2107`),
  * `GetSubclassId` (`0x01E3166F`), and `InvBody` UI table (`0x01C252FB..0x01C257A6`).
@@ -205,7 +205,7 @@ export function writeFixedLatin1String(
 }
 
 /**
- * Parse a `PkPlayerStruct` (`0x2E29` = 11,817B in v0.869; tolerates v26+ `>= 0x2E16`).
+ * Parse a `PkPlayerStruct` (`0x2E29` = 11,817B in v0.872; tolerates v26+ `>= 0x2E16`).
  * Clones the full input buffer into `hero.rawBuffer` so all padding/untouched bytes
  * round-trip 100% bit-exact.
  */

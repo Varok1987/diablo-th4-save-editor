@@ -1,5 +1,5 @@
 /**
- * Async browser JSON catalog loader & O(1) lookup index for Diablo: The Hell 4 (v0.869).
+ * Async browser JSON catalog loader & O(1) lookup index for Diablo: The Hell 4 (v0.872).
  *
  * Fetches `items.json`, `uniques.json`, `gems.json`, and `classes.json` from `baseUrl`
  * (default `'/data'`) and builds fast O(1) lookup maps:

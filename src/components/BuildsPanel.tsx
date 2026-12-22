@@ -577,7 +577,7 @@ export function BuildsPanel({
       {/* 1. Top Live Sanitizer & Build Summary Bar */}
       <StonePanel
         title="Spells, Synergies, Perks & GC Traits"
-        subtitle="Live TH4 v0.869 build editor synced with CheckPlrStats & ValidateSpellClassMasks"
+        subtitle="Live TH4 v0.872 build editor synced with CheckPlrStats & ValidateSpellClassMasks"
         headerRight={
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
             <span

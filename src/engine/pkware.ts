@@ -1,7 +1,7 @@
 /**
  * PKWARE DCL (Data Compression Library) binary-mode explode & implode.
  *
- * Verified against TH4.exe v0.869 (`PkwareCompress` @ 0x01E4BFA1,
+ * Verified against TH4.exe v0.872 (`PkwareCompress` @ 0x01E4BFA1,
  * `LenBase` @ 0x03F81080, `lit_mode = 0`, `dict_bits = 6` -> 4096-byte window).
  *
  * 100% browser-native (Uint8Array only, zero Node dependencies).

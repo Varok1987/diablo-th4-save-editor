@@ -1,7 +1,7 @@
 /**
  * Diablo 1 / Diablo: The Hell 4 Save Stream Codec.
  *
- * Verified against TH4.exe v0.869:
+ * Verified against TH4.exe v0.872:
  *   - `codec_decode`   @ 0x01DB1870
  *   - `codec_encode`   @ 0x01DB199A
  *   - `codec_init_key` @ 0x01DB1B18 (MSVC `srand(0x7058)`, password `"xrgyrkj1"`)
