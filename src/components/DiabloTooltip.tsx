@@ -10,6 +10,7 @@ import { ITEM_RARITY_META, type GameCatalogs, type PkItem } from '@/types';
 export interface DiabloTooltipProps {
   item: PkItem;
   catalogs: GameCatalogs | null;
+  equippedSetCounts?: ReadonlyMap<number, number>;
   className?: string;
 }
 
@@ -78,7 +79,12 @@ export function SocketPips({
 /**
  * Authentic Diablo-style dark-stone & hammered-gold item hover tooltip panel.
  */
-export function DiabloTooltip({ item, catalogs, className = '' }: DiabloTooltipProps) {
+export function DiabloTooltip({
+  item,
+  catalogs,
+  equippedSetCounts,
+  className = '',
+}: DiabloTooltipProps) {
   const { manifest, baseUrl } = useSpriteContext();
   const info = describeItem(item, catalogs);
 
@@ -406,36 +412,61 @@ export function DiabloTooltip({ item, catalogs, className = '' }: DiabloTooltipP
       )}
 
       {/* Set Piece-Count Bonuses */}
-      {info.setBonuses && info.setBonuses.length > 0 && (
-        <>
-          <hr className="gold-divider my-2" />
-          <div className="space-y-1.5 text-left">
-            <div className="text-center font-display text-[10px] font-semibold tracking-widest text-rarity-set uppercase">
-              Set Bonuses
-            </div>
-            {info.setBonuses.map((tier) => (
-              <div
-                key={tier.pieces}
-                className="rounded border border-rarity-set/25 bg-rarity-set/5 px-2 py-1"
-              >
-                <div className="font-mono text-[10px] font-semibold text-rarity-set">
-                  ({tier.pieces}) Set:
-                </div>
-                <div className="mt-0.5 space-y-0.5">
-                  {tier.lines.map((line, lineIdx) => (
-                    <div
-                      key={lineIdx}
-                      className="diablo-tooltip-stat text-[11px] leading-snug text-rarity-set/95"
-                    >
-                      {line}
-                    </div>
-                  ))}
-                </div>
+      {info.setBonuses && info.setBonuses.length > 0 && (() => {
+        const equippedPieces =
+          info.setId !== undefined && equippedSetCounts
+            ? (equippedSetCounts.get(info.setId) ?? 0)
+            : null;
+        return (
+          <>
+            <hr className="gold-divider my-2" />
+            <div className="space-y-1.5 text-left">
+              <div className="flex items-center justify-center gap-1.5 font-display text-[10px] font-semibold tracking-widest text-rarity-set uppercase">
+                <span>Set Bonuses</span>
+                {equippedPieces !== null && (
+                  <span className="rounded border border-rarity-set/45 bg-rarity-set/12 px-1.5 py-0.25 font-mono text-[9px] text-rarity-set">
+                    {equippedPieces}
+                    {info.setTotalPieces ? `/${info.setTotalPieces}` : ''} equipped
+                  </span>
+                )}
               </div>
-            ))}
-          </div>
-        </>
-      )}
+              {info.setBonuses.map((tier) => {
+                const tierActive = equippedPieces === null || equippedPieces >= tier.pieces;
+                return (
+                  <div
+                    key={tier.pieces}
+                    className={`rounded border px-2 py-1 ${
+                      tierActive
+                        ? 'border-rarity-set/35 bg-rarity-set/8'
+                        : 'border-gold-dim/18 bg-obsidian/45 opacity-60'
+                    }`}
+                  >
+                    <div
+                      className={`font-mono text-[10px] font-semibold ${
+                        tierActive ? 'text-rarity-set' : 'text-ash'
+                      }`}
+                    >
+                      ({tier.pieces}) Set{equippedPieces !== null && tierActive ? ' ✓' : ''}:
+                    </div>
+                    <div className="mt-0.5 space-y-0.5">
+                      {tier.lines.map((line, lineIdx) => (
+                        <div
+                          key={lineIdx}
+                          className={`diablo-tooltip-stat text-[11px] leading-snug ${
+                            tierActive ? 'text-rarity-set/95' : 'text-ash/80'
+                          }`}
+                        >
+                          {line}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        );
+      })()}
 
       {/* Compact Save Metadata Footer */}
       <div className="mt-2.5 flex items-center justify-center gap-2 border-t border-gold-dim/20 pt-1.5 font-mono text-[10px] text-rune">
@@ -461,6 +492,7 @@ export interface FloatingItemTooltipProps {
   item: PkItem | null;
   catalogs: GameCatalogs | null;
   anchorRect: DOMRect | null;
+  equippedSetCounts?: ReadonlyMap<number, number>;
 }
 
 /**
@@ -471,6 +503,7 @@ export function FloatingItemTooltip({
   item,
   catalogs,
   anchorRect,
+  equippedSetCounts,
 }: FloatingItemTooltipProps) {
   const tipRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState<{ left: number; top: number; ready: boolean }>({
@@ -553,7 +586,7 @@ export function FloatingItemTooltip({
 
   return createPortal(
     <div ref={tipRef} style={style} role="tooltip">
-      <DiabloTooltip item={item} catalogs={catalogs} />
+      <DiabloTooltip item={item} catalogs={catalogs} equippedSetCounts={equippedSetCounts} />
     </div>,
     document.body,
   );

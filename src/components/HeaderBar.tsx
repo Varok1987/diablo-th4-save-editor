@@ -8,7 +8,11 @@ import {
   FolderOpen,
   Hammer,
   Info,
+  Keyboard,
+  Redo2,
+  Search,
   Swords,
+  Undo2,
   User,
   X,
 } from 'lucide-react';
@@ -36,6 +40,15 @@ export interface HeaderBarProps {
   sanitizerSafe: boolean;
   sanitizerErrorCount: number;
   isSampleSave?: boolean;
+  samplePresetLabel?: string | null;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  undoLabel?: string | null;
+  redoLabel?: string | null;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onOpenSearch?: () => void;
+  onOpenShortcuts?: () => void;
 }
 
 const SAVE_ACCEPT = '.ssv,.msv,.csv,.ksv,.osv,.dsv,.rsv,.fsv,.ddsv,.mcsv,.fpsv,*/*';
@@ -66,6 +79,15 @@ export function HeaderBar({
   sanitizerSafe,
   sanitizerErrorCount,
   isSampleSave = false,
+  samplePresetLabel = null,
+  canUndo = false,
+  canRedo = false,
+  undoLabel = null,
+  redoLabel = null,
+  onUndo,
+  onRedo,
+  onOpenSearch,
+  onOpenShortcuts,
 }: HeaderBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -101,24 +123,24 @@ export function HeaderBar({
 
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
         {/* Top Row: Brand, Hero Summary Pill & File Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="stone-inset flex h-9 w-9 shrink-0 items-center justify-center rounded border-gold-dim/60 text-gold">
-                <Flame className="h-5 w-5" aria-hidden="true" />
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2">
+              <div className="stone-inset flex h-8 w-8 shrink-0 items-center justify-center rounded border-gold-dim/60 text-gold">
+                <Flame className="h-4.5 w-4.5" aria-hidden="true" />
               </div>
               <div className="leading-tight">
-                <span className="text-gold-engraved font-display block text-base font-bold tracking-wider sm:text-lg">
+                <span className="text-gold-engraved font-display block text-sm font-bold tracking-wider sm:text-base">
                   TH4 Save Editor
                 </span>
-                <span className="font-mono text-[10px] tracking-[0.18em] text-rune uppercase">
+                <span className="font-mono text-[9px] tracking-[0.16em] text-rune uppercase">
                   Diablo: The Hell 4
                 </span>
               </div>
             </div>
 
             {save && hero && (
-              <div className="stone-inset flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 rounded px-3 py-1.5 text-xs">
+              <div className="stone-inset flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded px-2.5 py-1 text-xs">
                 <span className="font-display font-semibold text-gold-bright">
                   {hero.name || 'Unnamed Hero'}
                 </span>
@@ -129,12 +151,12 @@ export function HeaderBar({
                 <span className="rounded bg-stone-elevated px-1.5 py-0.5 font-mono text-[11px] text-gold">
                   Lv. {hero.level}
                 </span>
-                <span className="text-ash">{modeName}</span>
-                <span className="hidden text-gold-muted sm:inline" aria-hidden="true">
+                <span className="hidden text-ash md:inline">{modeName}</span>
+                <span className="hidden text-gold-muted xl:inline" aria-hidden="true">
                   ·
                 </span>
                 <span
-                  className="hidden max-w-[180px] truncate font-mono text-[11px] text-rune sm:inline"
+                  className="hidden max-w-[140px] truncate font-mono text-[11px] text-rune xl:inline"
                   title={save.fileName}
                 >
                   {save.fileName}
@@ -142,7 +164,11 @@ export function HeaderBar({
                 {isSampleSave && (
                   <span
                     className="inline-flex items-center rounded border border-gold/55 bg-gold/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-gold-bright uppercase"
-                    title="Exploring the built-in Lv. 50 Templar sample save — click Open Save anytime to load your own .ssv"
+                    title={
+                      samplePresetLabel
+                        ? `Exploring built-in sample hero (${samplePresetLabel}) — click Open Save anytime to load your own .ssv`
+                        : 'Exploring a built-in sample save — click Open Save anytime to load your own .ssv'
+                    }
                   >
                     Demo
                   </span>
@@ -161,7 +187,57 @@ export function HeaderBar({
           </div>
 
           {/* Primary Actions */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {save && onOpenSearch && (
+              <button
+                type="button"
+                onClick={onOpenSearch}
+                className="btn-stone rounded px-2 py-1.5 text-xs"
+                title="Search every item across Gear, Bags & 100 Stash Pages (Ctrl+K)"
+                aria-label="Global Vault Search"
+              >
+                <Search className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
+                <kbd className="kbd-pill hidden sm:inline-flex">Ctrl+K</kbd>
+              </button>
+            )}
+
+            {save && onUndo && onRedo && (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={!canUndo}
+                  onClick={onUndo}
+                  className="btn-stone rounded p-1.5"
+                  title={undoLabel ? `Undo: ${undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
+                  aria-label="Undo last edit"
+                >
+                  <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!canRedo}
+                  onClick={onRedo}
+                  className="btn-stone rounded p-1.5"
+                  title={redoLabel ? `Redo: ${redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
+                  aria-label="Redo last edit"
+                >
+                  <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {onOpenShortcuts && (
+              <button
+                type="button"
+                onClick={onOpenShortcuts}
+                className="btn-stone hidden rounded p-1.5 md:inline-flex"
+                title="Keyboard Shortcuts (?)"
+                aria-label="Keyboard Shortcuts"
+              >
+                <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -188,7 +264,7 @@ export function HeaderBar({
                   type="button"
                   onClick={onExport}
                   className="btn-gold rounded px-3.5 py-1.5 text-xs uppercase"
-                  title={`Export modified archive (${save.fileName})`}
+                  title={`Export modified archive (${save.fileName}) · Ctrl+S`}
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
                   Export .ssv

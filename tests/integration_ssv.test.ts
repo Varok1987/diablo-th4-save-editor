@@ -7,6 +7,9 @@ import {
   buildCatalogIndex,
   cloneHero,
   cloneItemAtRef,
+  clonePkItem,
+  computeEquippedSets,
+  countSaveMaintenanceStats,
   createBaseOrGemOrSigilPkItem,
   createEmptyPkItem,
   createGemPkItem,
@@ -14,18 +17,23 @@ import {
   createUniqueOrSetPkItem,
   deleteItemAtRef,
   describeItem,
+  encodeBId,
   equipItemToBodySlot,
   exportSaveArchive,
   getExpBoundsForLevel,
   getItemAtRef,
   getItemFootprintInGrid,
   getItemGridSize,
+  getItemMagical,
+  identifyAllItemsInSave,
   isEmptyPkItem,
   loadCatalogs,
   loadSaveArchive,
   moveItemInGridContainer,
   pkItemToBytes,
   placeDraggedItemInContainer,
+  repairAndRechargeAllInSave,
+  searchItemsInSave,
   setItemSockets,
   spawnItemIntoSave,
   syncGoldPiles,
@@ -696,5 +704,73 @@ describe('End-to-end TH4 .ssv Save Engine integration', () => {
     const vidalaPieces = page0Items.filter((it) => describeItem(it, catalogs).setName === "Vidala's Rig");
     expect(mordessaPieces).toHaveLength(4);
     expect(vidalaPieces).toHaveLength(3);
+  });
+
+  it('supports global vault search across all containers, equipped Set bonus calculation, and batch Identify / Repair & Recharge', () => {
+    const samplePath = resolve(ROOT, 'public/samples/sample_bow_archer.ssv');
+    const sampleBytes = new Uint8Array(readFileSync(samplePath));
+    let save = loadSaveArchive(sampleBytes, 'sample_bow_archer.ssv');
+
+    // 1. Global search locates Avalanche (equipped), Deuce Bolter (weapon swap), and Vidala's Rig (shared stash)
+    const bowHits = searchItemsInSave(save, catalogs, 'Avalanche');
+    expect(bowHits.some((r) => r.ref.container === 'invBody' && r.ref.index === 4)).toBe(true);
+
+    const swapHits = searchItemsInSave(save, catalogs, 'Deuce Bolter', 'equipped');
+    expect(swapHits.some((r) => r.ref.container === 'weaponSwap' && r.ref.index === 2)).toBe(true);
+
+    const stashSetHits = searchItemsInSave(save, catalogs, 'Vidala', 'sharedStash');
+    expect(stashSetHits).toHaveLength(3);
+    expect(stashSetHits.every((r) => r.tab === 'stash' && r.ref.stashPage === 0)).toBe(true);
+
+    const socketedHits = searchItemsInSave(save, catalogs, 'Chrysolite', 'socketed');
+    expect(socketedHits.length).toBeGreaterThanOrEqual(1);
+
+    // 2. Equipping 2 pieces of Mordessa's Ensemble activates set tracking accurately
+    const mordessaInStash = searchItemsInSave(save, catalogs, 'Mordessa', 'sharedStash');
+    expect(mordessaInStash.length).toBeGreaterThanOrEqual(2);
+    const piece1 = mordessaInStash[0]!.item;
+    const piece2 = mordessaInStash[1]!.item;
+    save = equipItemToBodySlot(save, 0, piece1);
+    save = equipItemToBodySlot(save, 6, piece2);
+
+    const equippedSets = computeEquippedSets(save.hero, catalogs);
+    const mordessaSummary = equippedSets.summaries.find(
+      (s) => s.setName === "Mordessa's Ensemble",
+    );
+    expect(mordessaSummary).toBeDefined();
+    expect(mordessaSummary!.equippedCount).toBe(2);
+    expect(equippedSets.countsBySetId.get(mordessaSummary!.setId)).toBe(2);
+
+    // 3. Mutate items to be unidentified, damaged, and depleted charges; verify maintenance stats + batch fixes
+    const bowCopy = clonePkItem(save.hero.invBody[4]!);
+    bowCopy.bId = encodeBId(getItemMagical(bowCopy), false);
+    bowCopy.iMaxDur = 80;
+    bowCopy.iDurability = 12;
+    bowCopy.iMaxCharges = 25;
+    bowCopy.iCharges = 3;
+    save = updateItemAtRef(save, { container: 'invBody', index: 4 }, bowCopy);
+
+    const statsBefore = countSaveMaintenanceStats(save);
+    expect(statsBefore.unidentifiedCount).toBeGreaterThanOrEqual(1);
+    expect(statsBefore.damagedCount).toBeGreaterThanOrEqual(1);
+    expect(statsBefore.depletedChargesCount).toBeGreaterThanOrEqual(1);
+
+    const idRes = identifyAllItemsInSave(save);
+    expect(idRes.identifiedCount).toBe(statsBefore.unidentifiedCount);
+    save = idRes.save;
+
+    const repRes = repairAndRechargeAllInSave(save);
+    expect(repRes.repairedCount).toBe(statsBefore.damagedCount);
+    expect(repRes.rechargedCount).toBe(statsBefore.depletedChargesCount);
+    save = repRes.save;
+
+    const statsAfter = countSaveMaintenanceStats(save);
+    expect(statsAfter.unidentifiedCount).toBe(0);
+    expect(statsAfter.damagedCount).toBe(0);
+    expect(statsAfter.depletedChargesCount).toBe(0);
+
+    const restoredBow = save.hero.invBody[4]!;
+    expect(restoredBow.iDurability).toBe(80);
+    expect(restoredBow.iCharges).toBe(25);
   });
 });

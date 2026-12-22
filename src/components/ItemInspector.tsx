@@ -58,6 +58,7 @@ export interface ItemInspectorProps {
     target: SpawnTargetContainer,
     stashPage?: number,
   ) => void;
+  equippedSetCounts?: ReadonlyMap<number, number>;
 }
 
 const WEAPON_SWAP_SLOT_NAMES = [
@@ -170,6 +171,7 @@ export function ItemInspector({
   onOpenForgeForSlot,
   activeStashPage,
   onTransferItem,
+  equippedSetCounts,
 }: ItemInspectorProps) {
   const item = useMemo(
     () => (selectedRef ? getItemAtRef(save, selectedRef) : null),
@@ -566,28 +568,60 @@ export function ItemInspector({
           )}
 
           {/* Set Piece-Count Bonus Tiers */}
-          {info.setBonuses && info.setBonuses.length > 0 && (
-            <>
-              <hr className="gold-divider my-2.5" />
-              <div className="space-y-1.5 text-xs">
-                <div className="font-display text-[11px] font-semibold tracking-wider text-rarity-set uppercase">
-                  Set Bonuses
-                </div>
-                {info.setBonuses.map((tier) => (
-                  <div key={tier.pieces} className="space-y-0.5">
-                    <div className="font-mono text-[10px] font-semibold text-rarity-set/85">
-                      ({tier.pieces}) Set:
-                    </div>
-                    <ul className="space-y-0.5 pl-2 text-[11px] leading-snug text-rarity-set">
-                      {tier.lines.map((line, idx) => (
-                        <li key={`${tier.pieces}:${idx}:${line}`}>{line}</li>
-                      ))}
-                    </ul>
+          {info.setBonuses && info.setBonuses.length > 0 && (() => {
+            const equippedPieces =
+              info.setId !== undefined && equippedSetCounts
+                ? (equippedSetCounts.get(info.setId) ?? 0)
+                : null;
+            return (
+              <>
+                <hr className="gold-divider my-2.5" />
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-[11px] font-semibold tracking-wider text-rarity-set uppercase">
+                      Set Bonuses
+                    </span>
+                    {equippedPieces !== null && (
+                      <span className="rounded border border-rarity-set/45 bg-rarity-set/12 px-1.5 py-0.25 font-mono text-[10px] font-semibold text-rarity-set">
+                        {equippedPieces}
+                        {info.setTotalPieces ? `/${info.setTotalPieces}` : ''} equipped
+                      </span>
+                    )}
                   </div>
-                ))}
-              </div>
-            </>
-          )}
+                  {info.setBonuses.map((tier) => {
+                    const tierActive = equippedPieces === null || equippedPieces >= tier.pieces;
+                    return (
+                      <div
+                        key={tier.pieces}
+                        className={`space-y-0.5 rounded border px-2 py-1.5 ${
+                          tierActive
+                            ? 'border-rarity-set/35 bg-rarity-set/8'
+                            : 'border-gold-dim/18 bg-obsidian/45 opacity-60'
+                        }`}
+                      >
+                        <div
+                          className={`font-mono text-[10px] font-semibold ${
+                            tierActive ? 'text-rarity-set' : 'text-ash'
+                          }`}
+                        >
+                          ({tier.pieces}) Set{equippedPieces !== null && tierActive ? ' ✓' : ''}:
+                        </div>
+                        <ul
+                          className={`space-y-0.5 pl-2 text-[11px] leading-snug ${
+                            tierActive ? 'text-rarity-set' : 'text-ash/80'
+                          }`}
+                        >
+                          {tier.lines.map((line, idx) => (
+                            <li key={`${tier.pieces}:${idx}:${line}`}>{line}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            );
+          })()}
         </div>
 
         {/* Quick Action Bar: Equip to Slot, Clone, Delete */}

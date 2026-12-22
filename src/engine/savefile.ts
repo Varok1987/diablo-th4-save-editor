@@ -16,7 +16,7 @@ import type {
   SharedStashPage,
   WeaponSwapData,
 } from '../types/save';
-import type { ItemDisplayInfo, SelectedItemRef, SpawnTargetContainer } from '../types/ui';
+import type { EditorTabId, ItemDisplayInfo, SelectedItemRef, SpawnTargetContainer } from '../types/ui';
 import { getItemGridSize } from './catalog';
 import { codecDecode, codecEncode } from './codec';
 import {
@@ -38,6 +38,7 @@ import {
   HERO_MAGIC_U32_LE,
   HERO_SIZE_V26_MIN,
   INVBODY_COUNT,
+  INVBODY_SLOTS,
   parseHero,
   serializeHero,
 } from './hero';
@@ -45,8 +46,12 @@ import { buildMpq, getSpSessionFileNames, isSpSessionFile, parseMpq } from './mp
 import {
   clonePkItem,
   createEmptyPkItem,
+  encodeBId,
   generateItemSeed,
+  getItemIdentified,
+  getItemMagical,
   isEmptyPkItem,
+  isGemItemId,
   isGoldPkItem,
 } from './pkitem';
 import {
@@ -1514,4 +1519,458 @@ export function autoSortSaveContainer(
     default:
       return { save, sorted: false, error: 'Unsupported container for auto-sort.' };
   }
+}
+
+// ============================================================================
+// Batch Armory Maintenance & Global Save Search Helpers
+// ============================================================================
+
+export interface SaveMaintenanceStats {
+  readonly unidentifiedCount: number;
+  readonly damagedCount: number;
+  readonly depletedChargesCount: number;
+  readonly totalItems: number;
+}
+
+export interface IdentifyAllResult {
+  readonly save: LoadedSave;
+  readonly identifiedCount: number;
+}
+
+export interface RepairAllResult {
+  readonly save: LoadedSave;
+  readonly repairedCount: number;
+  readonly rechargedCount: number;
+}
+
+function isIdentifiableItem(item: PkItem): boolean {
+  if (isEmptyPkItem(item) || isGoldPkItem(item) || isGemItemId(item.wIndx)) {
+    return false;
+  }
+  return !getItemIdentified(item);
+}
+
+function isRepairableItem(item: PkItem): boolean {
+  if (isEmptyPkItem(item) || isGoldPkItem(item)) return false;
+  return item.iMaxDur > 0 && item.iDurability < item.iMaxDur;
+}
+
+function isRechargeableItem(item: PkItem): boolean {
+  if (isEmptyPkItem(item) || isGoldPkItem(item)) return false;
+  return item.iMaxCharges > 0 && item.iCharges < item.iMaxCharges;
+}
+
+function forEachSaveItem(
+  save: LoadedSave,
+  visitor: (item: PkItem, ref: SelectedItemRef) => void,
+): void {
+  const { hero } = save;
+  for (let i = 0; i < hero.invBody.length; i++) {
+    const it = hero.invBody[i];
+    if (it && !isEmptyPkItem(it)) {
+      visitor(it, { container: 'invBody', index: i });
+    }
+  }
+  if (save.weaponSwap) {
+    for (let i = 0; i < save.weaponSwap.items.length; i++) {
+      const it = save.weaponSwap.items[i];
+      if (it && !isEmptyPkItem(it)) {
+        visitor(it, { container: 'weaponSwap', index: i });
+      }
+    }
+  }
+  for (let i = 0; i < hero.numInv; i++) {
+    const it = hero.invList[i];
+    if (it && !isEmptyPkItem(it)) {
+      visitor(it, { container: 'invList', index: i });
+    }
+  }
+  for (let i = 0; i < hero.spdList.length; i++) {
+    const it = hero.spdList[i];
+    if (it && !isEmptyPkItem(it)) {
+      visitor(it, { container: 'spdList', index: i });
+    }
+  }
+  for (let i = 0; i < hero.numSigils; i++) {
+    const it = hero.sigilList[i];
+    if (it && !isEmptyPkItem(it)) {
+      visitor(it, { container: 'sigilList', index: i });
+    }
+  }
+  if (save.personalStash) {
+    for (let i = 0; i < save.personalStash.items.length; i++) {
+      const it = save.personalStash.items[i];
+      if (it && !isEmptyPkItem(it)) {
+        visitor(it, { container: 'personalStash', index: i });
+      }
+    }
+  }
+  if (save.sharedStash) {
+    for (let pageIdx = 0; pageIdx < save.sharedStash.pages.length; pageIdx++) {
+      const page = save.sharedStash.pages[pageIdx];
+      if (!page) continue;
+      for (let i = 0; i < page.items.length; i++) {
+        const it = page.items[i];
+        if (it && !isEmptyPkItem(it)) {
+          visitor(it, { container: 'sharedStash', index: i, stashPage: pageIdx });
+        }
+      }
+    }
+  }
+}
+
+/** Count unidentified, damaged, depleted-charge, and total non-empty items across the entire save. */
+export function countSaveMaintenanceStats(save: LoadedSave): SaveMaintenanceStats {
+  let unidentifiedCount = 0;
+  let damagedCount = 0;
+  let depletedChargesCount = 0;
+  let totalItems = 0;
+
+  forEachSaveItem(save, (item) => {
+    totalItems++;
+    if (isIdentifiableItem(item)) unidentifiedCount++;
+    if (isRepairableItem(item)) damagedCount++;
+    if (isRechargeableItem(item)) depletedChargesCount++;
+  });
+
+  return { unidentifiedCount, damagedCount, depletedChargesCount, totalItems };
+}
+
+function mapAllSaveItems(
+  save: LoadedSave,
+  transform: (item: PkItem) => PkItem | null,
+): LoadedSave {
+  let heroChanged = false;
+  let nextHero = save.hero;
+
+  const ensureHero = (): HeroData => {
+    if (!heroChanged) {
+      nextHero = cloneHero(save.hero);
+      heroChanged = true;
+    }
+    return nextHero;
+  };
+
+  for (let i = 0; i < save.hero.invBody.length; i++) {
+    const it = save.hero.invBody[i];
+    if (!it || isEmptyPkItem(it)) continue;
+    const updated = transform(it);
+    if (updated) ensureHero().invBody[i] = updated;
+  }
+  for (let i = 0; i < save.hero.numInv; i++) {
+    const it = save.hero.invList[i];
+    if (!it || isEmptyPkItem(it)) continue;
+    const updated = transform(it);
+    if (updated) ensureHero().invList[i] = updated;
+  }
+  for (let i = 0; i < save.hero.spdList.length; i++) {
+    const it = save.hero.spdList[i];
+    if (!it || isEmptyPkItem(it)) continue;
+    const updated = transform(it);
+    if (updated) ensureHero().spdList[i] = updated;
+  }
+  for (let i = 0; i < save.hero.numSigils; i++) {
+    const it = save.hero.sigilList[i];
+    if (!it || isEmptyPkItem(it)) continue;
+    const updated = transform(it);
+    if (updated) ensureHero().sigilList[i] = updated;
+  }
+
+  let nextWeaponSwap = save.weaponSwap;
+  if (save.weaponSwap) {
+    let swapChanged = false;
+    let swapItems: [PkItem, PkItem, PkItem, PkItem] = save.weaponSwap.items;
+    for (let i = 0; i < save.weaponSwap.items.length; i++) {
+      const it = save.weaponSwap.items[i];
+      if (!it || isEmptyPkItem(it)) continue;
+      const updated = transform(it);
+      if (updated) {
+        if (!swapChanged) {
+          const src = save.weaponSwap.items;
+          swapItems = [
+            clonePkItem(src[0]),
+            clonePkItem(src[1]),
+            clonePkItem(src[2]),
+            clonePkItem(src[3]),
+          ];
+          swapChanged = true;
+        }
+        swapItems[i] = updated;
+      }
+    }
+    if (swapChanged) {
+      nextWeaponSwap = { ...save.weaponSwap, items: swapItems };
+    }
+  }
+
+  let nextPersonalStash = save.personalStash;
+  if (save.personalStash) {
+    let psChanged = false;
+    let psItems = save.personalStash.items;
+    for (let i = 0; i < save.personalStash.items.length; i++) {
+      const it = save.personalStash.items[i];
+      if (!it || isEmptyPkItem(it)) continue;
+      const updated = transform(it);
+      if (updated) {
+        if (!psChanged) {
+          psItems = save.personalStash.items.map(clonePkItem);
+          psChanged = true;
+        }
+        psItems[i] = updated;
+      }
+    }
+    if (psChanged) {
+      nextPersonalStash = { ...save.personalStash, items: psItems };
+    }
+  }
+
+  let nextSharedStash = save.sharedStash;
+  if (save.sharedStash) {
+    let sharedChanged = false;
+    let nextPages = save.sharedStash.pages;
+    for (let p = 0; p < save.sharedStash.pages.length; p++) {
+      const page = save.sharedStash.pages[p];
+      if (!page || page.items.length === 0) continue;
+      let pageChanged = false;
+      let pageItems = page.items;
+      for (let i = 0; i < page.items.length; i++) {
+        const it = page.items[i];
+        if (!it || isEmptyPkItem(it)) continue;
+        const updated = transform(it);
+        if (updated) {
+          if (!pageChanged) {
+            pageItems = page.items.map(clonePkItem);
+            pageChanged = true;
+          }
+          pageItems[i] = updated;
+        }
+      }
+      if (pageChanged) {
+        if (!sharedChanged) {
+          nextPages = [...save.sharedStash.pages];
+          sharedChanged = true;
+        }
+        nextPages[p] = { ...page, items: pageItems };
+      }
+    }
+    if (sharedChanged) {
+      nextSharedStash = { ...save.sharedStash, pages: nextPages };
+    }
+  }
+
+  if (
+    !heroChanged &&
+    nextWeaponSwap === save.weaponSwap &&
+    nextPersonalStash === save.personalStash &&
+    nextSharedStash === save.sharedStash
+  ) {
+    return save;
+  }
+
+  return {
+    ...save,
+    hero: nextHero,
+    weaponSwap: nextWeaponSwap,
+    personalStash: nextPersonalStash,
+    sharedStash: nextSharedStash,
+  };
+}
+
+/** Immutably identify every unidentified non-gold/non-gem item across the entire save archive. */
+export function identifyAllItemsInSave(save: LoadedSave): IdentifyAllResult {
+  let identifiedCount = 0;
+  const nextSave = mapAllSaveItems(save, (item) => {
+    if (!isIdentifiableItem(item)) return null;
+    identifiedCount++;
+    const copy = clonePkItem(item);
+    copy.bId = encodeBId(getItemMagical(copy), true);
+    return copy;
+  });
+  return { save: nextSave, identifiedCount };
+}
+
+/** Immutably repair all damaged items and refill all depleted item/staff charges across the entire save. */
+export function repairAndRechargeAllInSave(save: LoadedSave): RepairAllResult {
+  let repairedCount = 0;
+  let rechargedCount = 0;
+  const nextSave = mapAllSaveItems(save, (item) => {
+    const needRepair = isRepairableItem(item);
+    const needRecharge = isRechargeableItem(item);
+    if (!needRepair && !needRecharge) return null;
+    const copy = clonePkItem(item);
+    if (needRepair) {
+      copy.iDurability = copy.iMaxDur;
+      repairedCount++;
+    }
+    if (needRecharge) {
+      copy.iCharges = copy.iMaxCharges;
+      rechargedCount++;
+    }
+    return copy;
+  });
+  return { save: nextSave, repairedCount, rechargedCount };
+}
+
+export type SaveSearchFilter =
+  | 'all'
+  | 'equipped'
+  | 'bags'
+  | 'personalStash'
+  | 'sharedStash'
+  | 'uniquesAndSets'
+  | 'socketed'
+  | 'unidentified';
+
+export interface SaveSearchResult {
+  readonly ref: SelectedItemRef;
+  readonly item: PkItem;
+  readonly info: ItemDisplayInfo;
+  readonly locationLabel: string;
+  readonly tab: EditorTabId;
+}
+
+const SWAP_SHORT_NAMES = ['Swap 1 L', 'Swap 1 R', 'Swap 2 L', 'Swap 2 R'] as const;
+
+function formatSearchLocation(ref: SelectedItemRef): { label: string; tab: EditorTabId } {
+  switch (ref.container) {
+    case 'invBody': {
+      const slotMeta = INVBODY_SLOTS[ref.index];
+      return {
+        label: slotMeta ? `Equipped · ${slotMeta.name}` : `Equipped · Slot #${ref.index}`,
+        tab: 'inventory',
+      };
+    }
+    case 'weaponSwap':
+      return {
+        label: `Weapon Swap · ${SWAP_SHORT_NAMES[ref.index] ?? `#${ref.index + 1}`}`,
+        tab: 'inventory',
+      };
+    case 'invList':
+      return { label: `Backpack · #${ref.index + 1}`, tab: 'inventory' };
+    case 'spdList':
+      return { label: `Belt · Slot ${ref.index + 1}`, tab: 'inventory' };
+    case 'sigilList':
+      return { label: `Sigil Bag · #${ref.index + 1}`, tab: 'inventory' };
+    case 'personalStash':
+      return { label: `Personal Stash · #${ref.index + 1}`, tab: 'stash' };
+    case 'sharedStash':
+      return {
+        label: `Shared Stash · Page ${(ref.stashPage ?? 0) + 1}`,
+        tab: 'stash',
+      };
+  }
+}
+
+function matchesSearchFilter(
+  ref: SelectedItemRef,
+  item: PkItem,
+  info: ItemDisplayInfo,
+  filter: SaveSearchFilter,
+): boolean {
+  switch (filter) {
+    case 'all':
+      return true;
+    case 'equipped':
+      return ref.container === 'invBody' || ref.container === 'weaponSwap';
+    case 'bags':
+      return (
+        ref.container === 'invList' ||
+        ref.container === 'spdList' ||
+        ref.container === 'sigilList'
+      );
+    case 'personalStash':
+      return ref.container === 'personalStash';
+    case 'sharedStash':
+      return ref.container === 'sharedStash';
+    case 'uniquesAndSets':
+      return info.isUnique || info.isSet;
+    case 'socketed':
+      return info.totalSockets > 0;
+    case 'unidentified':
+      return isIdentifiableItem(item);
+  }
+}
+
+/**
+ * Search every item across Equipment, Weapon Swap, Backpack, Belt, Sigil Bag,
+ * Personal Stash, and all 100 Shared Stash pages by name, base type, set name,
+ * category, rarity, affix text, socketed gem names, or item/unique ID.
+ */
+export function searchItemsInSave(
+  save: LoadedSave,
+  catalogs: GameCatalogs | null,
+  query: string,
+  filter: SaveSearchFilter = 'all',
+  limit = 150,
+): SaveSearchResult[] {
+  const tokens = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const results: SaveSearchResult[] = [];
+
+  forEachSaveItem(save, (item, ref) => {
+    const info = describeItem(item, catalogs);
+    if (info.isEmpty) return;
+    if (!matchesSearchFilter(ref, item, info, filter)) return;
+
+    const { label, tab } = formatSearchLocation(ref);
+
+    if (tokens.length > 0) {
+      const gemNames = info.socketedGems
+        .filter((g): g is NonNullable<typeof g> => g !== null)
+        .map((g) => g.name)
+        .join(' ');
+      const haystack = [
+        info.name,
+        info.baseName,
+        info.subtitle,
+        info.setName ?? '',
+        info.categoryLabel,
+        info.rarity,
+        label,
+        gemNames,
+        `#${item.wIndx}`,
+        item.iUniqueId >= 0 ? `u#${item.iUniqueId}` : '',
+        ...info.affixLines,
+      ]
+        .join(' ')
+        .toLowerCase();
+
+      if (!tokens.every((tok) => haystack.includes(tok))) {
+        return;
+      }
+    }
+
+    results.push({ ref, item, info, locationLabel: label, tab });
+  });
+
+  // Sort equipped first, then bags, personal stash, shared stash; within same container by rarity & name
+  const containerOrder: Record<SelectedItemRef['container'], number> = {
+    invBody: 0,
+    weaponSwap: 1,
+    invList: 2,
+    spdList: 3,
+    sigilList: 4,
+    personalStash: 5,
+    sharedStash: 6,
+  };
+  results.sort((a, b) => {
+    const ca = containerOrder[a.ref.container];
+    const cb = containerOrder[b.ref.container];
+    if (ca !== cb) return ca - cb;
+    if (a.ref.container === 'sharedStash' && b.ref.container === 'sharedStash') {
+      const pa = a.ref.stashPage ?? 0;
+      const pb = b.ref.stashPage ?? 0;
+      if (pa !== pb) return pa - pb;
+    }
+    const pa = getAutoSortPriority(a.info);
+    const pb = getAutoSortPriority(b.info);
+    if (pa !== pb) return pa - pb;
+    return a.info.name.localeCompare(b.info.name);
+  });
+
+  return limit > 0 && results.length > limit ? results.slice(0, limit) : results;
 }

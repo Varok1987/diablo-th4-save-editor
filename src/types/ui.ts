@@ -54,7 +54,9 @@ export interface ItemDisplayInfo {
   readonly name: string;
   readonly baseName: string;
   readonly subtitle: string;
+  readonly setId?: number;
   readonly setName?: string;
+  readonly setTotalPieces?: number;
   readonly w: number;
   readonly h: number;
   readonly ilvl: number;
@@ -75,8 +77,14 @@ export interface ItemDisplayInfo {
   readonly setBonuses?: readonly SetBonusTier[];
 }
 
+export interface ToastAction {
+  readonly label: string;
+  readonly onClick: () => void;
+}
+
 export interface ToastNotice {
   readonly id: number;
   readonly tone: 'success' | 'warning' | 'error' | 'info';
   readonly message: string;
+  readonly action?: ToastAction;
 }

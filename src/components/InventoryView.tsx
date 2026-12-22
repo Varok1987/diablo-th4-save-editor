@@ -14,6 +14,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  Eye,
+  Hammer,
   Lock,
   Minus,
   Move,
@@ -39,7 +41,7 @@ import { GRID_SPECS, getItemFootprintInGrid } from '@/engine/grid';
 import { SPDLIST_COUNT } from '@/engine/hero';
 import { describeItem } from '@/engine/itemDisplay';
 import { createEmptyPkItem, isEmptyPkItem } from '@/engine/pkitem';
-import { getItemAtRef } from '@/engine/savefile';
+import { getItemAtRef, type SaveMaintenanceStats } from '@/engine/savefile';
 import {
   PERSONAL_STASH_CELLS,
   SHARED_STASH_CELLS,
@@ -81,6 +83,10 @@ export interface InventoryViewProps {
     destStashPage?: number,
   ) => void;
   onDropItemToBodySlot?: (fromRef: SelectedItemRef, slotIndex: number) => void;
+  equippedSetCounts?: ReadonlyMap<number, number>;
+  maintenanceStats?: SaveMaintenanceStats;
+  onIdentifyAll?: () => void;
+  onRepairAll?: () => void;
 }
 
 type BagSubTab = 'invList' | 'sigilList';
@@ -113,6 +119,10 @@ export function InventoryView({
   onAutoSort,
   onDropItemToGrid,
   onDropItemToBodySlot,
+  equippedSetCounts,
+  maintenanceStats,
+  onIdentifyAll,
+  onRepairAll,
 }: InventoryViewProps) {
   const [bagTab, setBagTab] = useState<BagSubTab>('invList');
   const [moveMode, setMoveMode] = useState(false);
@@ -463,6 +473,7 @@ export function InventoryView({
                 onDropItem={(fromRef, col, row) =>
                   handleDropToGrid(fromRef, 'invList', col, row)
                 }
+                equippedSetCounts={equippedSetCounts}
               />
             ) : (
               <ItemGrid
@@ -488,9 +499,67 @@ export function InventoryView({
                 onDropItem={(fromRef, col, row) =>
                   handleDropToGrid(fromRef, 'sigilList', col, row)
                 }
+                equippedSetCounts={equippedSetCounts}
               />
             )}
           </section>
+
+          {/* Compact Armory Quick Maintenance Strip */}
+          {maintenanceStats && (onIdentifyAll || onRepairAll) && (
+            <section className="stone-panel flex flex-wrap items-center justify-between gap-2.5 rounded-md px-4 py-2.5">
+              <div className="flex items-center gap-2 text-xs">
+                <Sparkles className="h-3.5 w-3.5 text-gold" aria-hidden="true" />
+                <span className="font-display text-[11px] font-semibold tracking-wider text-gold-bright uppercase">
+                  Armory Maintenance
+                </span>
+                <span className="hidden font-mono text-[10px] text-ash sm:inline">
+                  ({maintenanceStats.totalItems} items across save)
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {onIdentifyAll && (
+                  <button
+                    type="button"
+                    disabled={maintenanceStats.unidentifiedCount === 0}
+                    onClick={onIdentifyAll}
+                    className={`${
+                      maintenanceStats.unidentifiedCount > 0 ? 'btn-gold' : 'btn-stone'
+                    } rounded px-2.5 py-1 text-[11px] uppercase`}
+                    title="Identify every unidentified item across Gear, Bags & Stashes"
+                  >
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    Identify All
+                    <span className="rounded bg-obsidian/65 px-1.5 py-0.25 font-mono text-[10px]">
+                      {maintenanceStats.unidentifiedCount}
+                    </span>
+                  </button>
+                )}
+
+                {onRepairAll && (() => {
+                  const repairableTotal =
+                    maintenanceStats.damagedCount + maintenanceStats.depletedChargesCount;
+                  return (
+                    <button
+                      type="button"
+                      disabled={repairableTotal === 0}
+                      onClick={onRepairAll}
+                      className={`${
+                        repairableTotal > 0 ? 'btn-gold' : 'btn-stone'
+                      } rounded px-2.5 py-1 text-[11px] uppercase`}
+                      title="Repair all damaged durability & refill all staff/item charges across the entire save"
+                    >
+                      <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
+                      Repair &amp; Recharge
+                      <span className="rounded bg-obsidian/65 px-1.5 py-0.25 font-mono text-[10px]">
+                        {repairableTotal}
+                      </span>
+                    </button>
+                  );
+                })()}
+              </div>
+            </section>
+          )}
 
           {/* 8-Slot Belt Quick-Slots Strip (spdList) */}
           <section className="stone-panel rounded-md p-4">
@@ -659,6 +728,7 @@ export function InventoryView({
           item={beltHover?.item ?? null}
           catalogs={catalogs}
           anchorRect={beltHover?.rect ?? null}
+          equippedSetCounts={equippedSetCounts}
         />
       </div>
     );
@@ -751,6 +821,7 @@ export function InventoryView({
             onDropItem={(fromRef, col, row) =>
               handleDropToGrid(fromRef, 'personalStash', col, row)
             }
+            equippedSetCounts={equippedSetCounts}
           />
         </section>
 
@@ -1072,6 +1143,7 @@ export function InventoryView({
           onDropItem={(fromRef, col, row) =>
             handleDropToGrid(fromRef, 'sharedStash', col, row, safeStashPage)
           }
+          equippedSetCounts={equippedSetCounts}
         />
       </section>
     </div>

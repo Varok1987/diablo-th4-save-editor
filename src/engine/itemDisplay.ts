@@ -3,9 +3,9 @@
  * for Diablo: The Hell 4 (`PkItemStruct` -> `ItemDisplayInfo`).
  */
 
-import type { GameCatalogs, GemEntry, ItemDataEntry } from '../types/catalog';
+import type { GameCatalogs, GemEntry, ItemDataEntry, SetBonusTier } from '../types/catalog';
 import type { ItemRarity } from '../types/index';
-import type { PkItem } from '../types/save';
+import type { HeroData, PkItem } from '../types/save';
 import type { ItemDisplayInfo } from '../types/ui';
 import { getItemGridSize } from './catalog';
 import {
@@ -304,7 +304,9 @@ export function describeItem(item: PkItem, catalogs: GameCatalogs | null): ItemD
     name,
     baseName,
     subtitle,
+    setId: isSet && unique && unique.setId >= 0 ? unique.setId : undefined,
     setName,
+    setTotalPieces: isSet && setEntry ? setEntry.pieceUIds.length : undefined,
     w,
     h,
     ilvl: item.iCreateLvl,
@@ -322,4 +324,86 @@ export function describeItem(item: PkItem, catalogs: GameCatalogs | null): ItemD
     affixLines: unique?.affixes ?? [],
     setBonuses: setEntry?.bonuses,
   };
+}
+
+export interface EquippedSetSummary {
+  readonly setId: number;
+  readonly setName: string;
+  readonly equippedCount: number;
+  readonly totalPieces: number;
+  readonly pieceNames: readonly string[];
+  readonly activeTiers: readonly SetBonusTier[];
+  readonly allTiers: readonly SetBonusTier[];
+}
+
+export interface EquippedSetsResult {
+  readonly summaries: readonly EquippedSetSummary[];
+  readonly countsBySetId: ReadonlyMap<number, number>;
+}
+
+/**
+ * Inspect `hero.invBody[0..16]` to tally distinct equipped pieces per TH4 Item Set
+ * and compute active vs remaining Set Bonus tiers (matching TH4 equipped set semantics).
+ */
+export function computeEquippedSets(
+  hero: HeroData,
+  catalogs: GameCatalogs | null,
+): EquippedSetsResult {
+  const countsBySetId = new Map<number, number>();
+  if (!catalogs) {
+    return { summaries: [], countsBySetId };
+  }
+
+  const seenBySet = new Map<number, Map<number, string>>();
+  for (let slot = 0; slot < hero.invBody.length; slot++) {
+    const item = hero.invBody[slot];
+    if (!item || isEmptyPkItem(item)) continue;
+    if ((item.iCreateInfo & CREATE_INFO_FLAGS.UNIQUE_OR_SET) === 0) continue;
+    if (item.iUniqueId < 0) continue;
+
+    const unique = catalogs.uniqueById.get(item.iUniqueId);
+    if (!unique || unique.setId < 0) continue;
+
+    let pieceMap = seenBySet.get(unique.setId);
+    if (!pieceMap) {
+      pieceMap = new Map<number, string>();
+      seenBySet.set(unique.setId, pieceMap);
+    }
+    if (!pieceMap.has(unique.uIdx)) {
+      pieceMap.set(unique.uIdx, unique.name);
+    }
+  }
+
+  const summaries: EquippedSetSummary[] = [];
+  for (const [setId, pieceMap] of seenBySet.entries()) {
+    const setEntry = catalogs.setById.get(setId);
+    const equippedCount = pieceMap.size;
+    countsBySetId.set(setId, equippedCount);
+
+    const allTiers = setEntry?.bonuses ?? [];
+    const activeTiers = allTiers.filter((t) => equippedCount >= t.pieces);
+    const totalPieces = setEntry ? Math.max(setEntry.pieceUIds.length, equippedCount) : equippedCount;
+
+    summaries.push({
+      setId,
+      setName: setEntry?.name ?? `Set #${setId}`,
+      equippedCount,
+      totalPieces,
+      pieceNames: Array.from(pieceMap.values()),
+      activeTiers,
+      allTiers,
+    });
+  }
+
+  summaries.sort((a, b) => {
+    if (b.activeTiers.length !== a.activeTiers.length) {
+      return b.activeTiers.length - a.activeTiers.length;
+    }
+    if (b.equippedCount !== a.equippedCount) {
+      return b.equippedCount - a.equippedCount;
+    }
+    return a.setName.localeCompare(b.setName);
+  });
+
+  return { summaries, countsBySetId };
 }

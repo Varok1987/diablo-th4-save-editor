@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  CheckCircle2,
   CircleDot,
   Crown,
   Footprints,
@@ -27,7 +28,7 @@ import {
 import { TH4_ITEM_DRAG_MIME, parseDraggedItemRef } from '@/components/ItemGrid';
 import { PkItemSprite } from '@/components/ItemSprite';
 import { INVBODY_SLOTS, type InvBodySlotMeta } from '@/engine/hero';
-import { describeItem } from '@/engine/itemDisplay';
+import { computeEquippedSets, describeItem } from '@/engine/itemDisplay';
 import { createEmptyPkItem } from '@/engine/pkitem';
 import {
   ITEM_RARITY_META,
@@ -174,6 +175,11 @@ export function Paperdoll({
       window.removeEventListener('scroll', dismiss, { capture: true });
     };
   }, [hover]);
+
+  const equippedSets = useMemo(
+    () => computeEquippedSets(hero, catalogs),
+    [hero, catalogs],
+  );
 
   const equippedCount = useMemo(() => {
     let count = 0;
@@ -576,11 +582,83 @@ export function Paperdoll({
         </div>
       </div>
 
+      {/* Active Equipped Set Bonuses Tracker */}
+      {equippedSets.summaries.length > 0 && (
+        <>
+          <hr className="gold-divider my-3.5" />
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-rarity-set" aria-hidden="true" />
+                <span className="font-display text-xs font-semibold tracking-wider text-rarity-set uppercase">
+                  Equipped Sets
+                </span>
+              </div>
+              <span className="font-mono text-[10px] text-ash">
+                {equippedSets.summaries.length} active
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {equippedSets.summaries.map((setInfo) => (
+                <div
+                  key={setInfo.setId}
+                  className="stone-inset rounded border border-rarity-set/30 px-2.5 py-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-display text-xs font-semibold text-rarity-set">
+                      {setInfo.setName}
+                    </span>
+                    <span className="shrink-0 rounded border border-rarity-set/45 bg-rarity-set/12 px-1.5 py-0.25 font-mono text-[10px] font-semibold text-rarity-set">
+                      {setInfo.equippedCount}/{setInfo.totalPieces}
+                    </span>
+                  </div>
+
+                  {setInfo.allTiers.length > 0 && (
+                    <div className="mt-1.5 space-y-1">
+                      {setInfo.allTiers.map((tier) => {
+                        const unlocked = setInfo.equippedCount >= tier.pieces;
+                        return (
+                          <div
+                            key={tier.pieces}
+                            className={`rounded px-1.5 py-1 text-[10px] leading-snug ${
+                              unlocked
+                                ? 'bg-rarity-set/10 text-rarity-set'
+                                : 'bg-obsidian/45 text-ash/65'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1 font-mono font-semibold">
+                              {unlocked && (
+                                <CheckCircle2
+                                  className="h-2.5 w-2.5 shrink-0 text-rarity-set"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span>({tier.pieces}) Set:</span>
+                            </div>
+                            <div className="mt-0.5 pl-3.5">
+                              {tier.lines.map((line, i) => (
+                                <div key={i}>{line}</div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
       {/* Viewport-Safe Hover Diablo Tooltip */}
       <FloatingItemTooltip
         item={hover?.item ?? null}
         catalogs={catalogs}
         anchorRect={hover?.rect ?? null}
+        equippedSetCounts={equippedSets.countsBySetId}
       />
     </div>
   );

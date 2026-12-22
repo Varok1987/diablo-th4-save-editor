@@ -95,6 +95,7 @@ export interface ItemGridProps {
   onDragStartItem?: (ref: SelectedItemRef) => void;
   onDragEndItem?: () => void;
   onDropItem?: (fromRef: SelectedItemRef, destCol: number, destRow: number) => void;
+  equippedSetCounts?: ReadonlyMap<number, number>;
 }
 
 interface PlacedItemEntry {
@@ -136,6 +137,7 @@ export function ItemGrid({
   onDragStartItem,
   onDragEndItem,
   onDropItem,
+  equippedSetCounts,
 }: ItemGridProps) {
   const boardRef = useRef<HTMLDivElement>(null);
   const [hoverTooltip, setHoverTooltip] = useState<HoverTooltipState | null>(null);
@@ -741,6 +743,7 @@ export function ItemGrid({
         item={hoverTooltip?.item ?? null}
         catalogs={catalogs}
         anchorRect={hoverTooltip?.rect ?? null}
+        equippedSetCounts={equippedSetCounts}
       />
     </div>
   );

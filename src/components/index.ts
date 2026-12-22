@@ -41,3 +41,12 @@ export {
   type SpriteProviderProps,
 } from './ItemSprite';
 export { VisitorCounter, type VisitorCounts } from './VisitorCounter';
+export { GlobalSearchModal, type GlobalSearchModalProps } from './GlobalSearchModal';
+export {
+  ExportGuardModal,
+  UnsavedGuardModal,
+  ShortcutsModal,
+  type ExportGuardModalProps,
+  type UnsavedGuardModalProps,
+  type ShortcutsModalProps,
+} from './ConfirmDialog';

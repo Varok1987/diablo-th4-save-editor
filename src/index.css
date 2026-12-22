@@ -157,8 +157,10 @@
 @layer components {
   /* Primary carved dark-stone container with hammered-gold trim & subtle inner bevel */
   .stone-panel {
-    background: linear-gradient(180deg, #19161f 0%, #151319 48%, #121016 100%);
-    border: 1px solid rgba(138, 109, 47, 0.55);
+    background:
+      radial-gradient(ellipse 90% 32% at 50% 0%, rgba(201, 162, 75, 0.055), transparent 70%),
+      linear-gradient(180deg, #1a1721 0%, #151319 48%, #110f15 100%);
+    border: 1px solid rgba(138, 109, 47, 0.58);
     box-shadow: var(--shadow-stone-panel);
     position: relative;
   }
@@ -168,8 +170,23 @@
     position: absolute;
     inset: 1px;
     pointer-events: none;
-    border: 1px solid rgba(201, 162, 75, 0.09);
+    border: 1px solid rgba(201, 162, 75, 0.1);
     border-radius: inherit;
+  }
+
+  .stone-panel::after {
+    content: "";
+    position: absolute;
+    inset-inline: 12%;
+    top: -1px;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(224, 189, 111, 0.55) 50%,
+      transparent 100%
+    );
   }
 
   /* Raised inner stone card */
@@ -355,5 +372,83 @@
     background-clip: text;
     color: transparent;
     filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85));
+  }
+
+  /* Engraved gothic keyboard shortcut keycap */
+  .kbd-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35rem;
+    padding: 0.1rem 0.38rem;
+    border-radius: 3px;
+    border: 1px solid rgba(138, 109, 47, 0.45);
+    background: linear-gradient(180deg, #1f1b26 0%, #121017 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 240, 200, 0.1),
+      0 1px 2px rgba(0, 0, 0, 0.65);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--text-secondary);
+  }
+
+  .btn-gold:focus-visible,
+  .btn-stone:focus-visible,
+  .btn-crimson:focus-visible {
+    outline: 2px solid var(--gold-bright);
+    outline-offset: 2px;
+  }
+
+  .animate-toast-in {
+    animation: th4-toast-in 180ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+  }
+
+  .animate-modal-in {
+    animation: th4-modal-in 160ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+  }
+
+  .animate-backdrop-in {
+    animation: th4-fade-in 140ms ease-out both;
+  }
+}
+
+@keyframes th4-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes th4-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes th4-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-toast-in,
+  .animate-modal-in,
+  .animate-backdrop-in {
+    animation: none !important;
   }
 }
