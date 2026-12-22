@@ -116,36 +116,40 @@ export function DropZone({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-10 sm:px-6 lg:py-14">
-      <section className="stone-panel rounded-md px-6 py-8 sm:px-10 sm:py-10">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 sm:px-6 lg:py-7">
+      <section className="stone-panel overflow-hidden rounded-md px-6 py-6 sm:px-9 sm:py-8">
+        <div
+          className="sanctuary-top-trim pointer-events-none absolute inset-x-0 top-0"
+          aria-hidden="true"
+        />
         {/* Sanctuary Emblem & Title */}
         <div className="flex flex-col items-center text-center">
-          <div className="relative mb-4 flex items-center justify-center">
+          <div className="relative mb-3 flex items-center justify-center">
             <div
-              className="pointer-events-none absolute h-24 w-24 rounded-full bg-[radial-gradient(circle,rgba(201,162,75,0.22)_0%,rgba(158,31,36,0.12)_48%,transparent_72%)]"
+              className="pointer-events-none absolute h-24 w-24 rounded-full bg-[radial-gradient(circle,rgba(201,162,75,0.24)_0%,rgba(158,31,36,0.14)_48%,transparent_72%)]"
               aria-hidden="true"
             />
-            <div className="sanctuary-emblem-pulse stone-inset relative flex h-16 w-16 items-center justify-center rounded-full border-2 border-gold/75 text-gold-bright">
+            <div className="sanctuary-emblem-pulse stone-inset relative flex h-14 w-14 items-center justify-center rounded-full border-2 border-gold/75 text-gold-bright">
               <div
                 className="pointer-events-none absolute inset-1 rounded-full border border-gold-dim/45"
                 aria-hidden="true"
               />
-              <Flame className="h-8 w-8 drop-shadow-[0_0_8px_rgba(224,189,111,0.55)]" aria-hidden="true" />
+              <Flame className="h-7 w-7 drop-shadow-[0_0_8px_rgba(224,189,111,0.6)]" aria-hidden="true" />
             </div>
           </div>
           <p className="font-mono text-[11px] tracking-[0.28em] text-gold uppercase">
             Sanctuary Archive Utility · v0.872
           </p>
-          <h1 className="text-gold-engraved mt-1.5 text-3xl font-bold tracking-wider sm:text-4xl">
+          <h1 className="text-gold-engraved mt-1 text-2xl font-bold tracking-wider sm:text-4xl">
             Diablo: The Hell 4 — Save Editor
           </h1>
-          <p className="mt-2.5 max-w-xl text-sm text-ash">
+          <p className="mt-2 max-w-xl text-sm text-ash">
             Inspect, edit, socket, and forge heroes, inventories, and shared stashes directly in
             your browser with bit-exact MPQ v1 &amp; D1 SHA-0 preservation.
           </p>
 
           {/* Live Catalog Readiness Pill */}
-          <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-gold-dim/55 bg-stone-recessed/95 px-4 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(224,189,111,0.12)]">
+          <div className="mt-3.5 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-gold-dim/55 bg-stone-recessed/95 px-4 py-1.5 text-xs shadow-[inset_0_1px_0_rgba(224,189,111,0.12)]">
             <Database
               className={`h-3.5 w-3.5 ${catalogReady ? 'text-rarity-set' : 'animate-pulse text-gold'}`}
               aria-hidden="true"
@@ -173,7 +177,7 @@ export function DropZone({
           </div>
         </div>
 
-        <div className="gold-divider-ornate my-6" aria-hidden="true" />
+        <div className="gold-divider-ornate my-5" aria-hidden="true" />
 
         {/* Interactive Drag & Drop Vault */}
         <div
@@ -191,12 +195,12 @@ export function DropZone({
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`stone-inset group relative flex cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed px-6 py-12 text-center transition-all duration-150 ${
+          className={`stone-inset group relative flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border-2 border-dashed px-6 py-7 text-center transition-all duration-150 ${
             busy
               ? 'cursor-wait border-gold/55 bg-stone-elevated/40'
               : isDragActive
-                ? 'border-gold-bright bg-stone-elevated/70 shadow-[var(--shadow-gold-glow)]'
-                : 'border-gold-dim/50 hover:border-gold hover:bg-stone-elevated/35'
+                ? 'border-gold-bright bg-stone-elevated/75 shadow-[var(--shadow-gold-glow)]'
+                : 'border-gold-dim/55 hover:border-gold hover:bg-stone-elevated/40 hover:shadow-[inset_0_0_32px_rgba(201,162,75,0.08)]'
           }`}
         >
           <input
@@ -209,10 +213,10 @@ export function DropZone({
           />
 
           <div
-            className={`mb-4 flex h-14 w-14 items-center justify-center rounded-full border transition-colors ${
+            className={`mb-3 flex h-12 w-12 items-center justify-center rounded-full border transition-colors ${
               isDragActive
                 ? 'border-gold-bright bg-gold/15 text-gold-bright'
-                : 'border-gold-dim/55 bg-stone-elevated text-gold group-hover:border-gold group-hover:text-gold-bright'
+                : 'border-gold-dim/60 bg-stone-elevated text-gold group-hover:border-gold group-hover:text-gold-bright'
             }`}
           >
             {busy ? (
@@ -251,7 +255,7 @@ export function DropZone({
                 <span className="font-mono text-parchment">.rsv</span> and other TH4 mode archives.
               </p>
 
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -356,7 +360,7 @@ export function DropZone({
           </div>
         )}
 
-        <div className="gold-divider-ornate my-6" aria-hidden="true" />
+        <div className="gold-divider-ornate my-5" aria-hidden="true" />
 
         {/* Info & Safety Cards */}
         <div className="grid gap-3.5 sm:grid-cols-3">

@@ -1304,7 +1304,7 @@ export function ItemSpawner({
                   onClick={() => setActiveTab(tab.id)}
                   className={`inline-flex items-center gap-2 rounded border px-3.5 py-2 font-display text-xs font-semibold tracking-wider uppercase transition-all cursor-pointer ${
                     isActive
-                      ? 'border-gold bg-stone-elevated text-gold-bright shadow-[var(--shadow-gold-glow)]'
+                      ? 'border-gold bg-gradient-to-b from-gold/16 to-stone-elevated text-gold-bright shadow-[var(--shadow-gold-glow)]'
                       : 'border-gold-dim/30 bg-stone/70 text-ash hover:border-gold-dim/75 hover:bg-stone-hover hover:text-parchment'
                   }`}
                 >
@@ -1870,9 +1870,23 @@ export function ItemSpawner({
                     return (
                       <div
                         key={u.uIdx}
-                        className="stone-card flex items-start justify-between gap-3 rounded px-3 py-2.5 transition-colors hover:border-rarity-unique/70"
+                        className="stone-card group relative flex items-start justify-between gap-3 overflow-hidden rounded px-3 py-2.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-rarity-unique/75 hover:shadow-[0_6px_18px_rgba(201,162,75,0.14)]"
                       >
-                        <div className="stone-inset flex h-12 w-11 shrink-0 items-center justify-center rounded border-rarity-unique/35">
+                        <span
+                          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] opacity-60 transition-opacity group-hover:opacity-100"
+                          style={{
+                            background:
+                              'linear-gradient(90deg, transparent, rgba(201, 162, 75, 0.85), transparent)',
+                          }}
+                          aria-hidden="true"
+                        />
+                        <div
+                          className="stone-inset flex h-12 w-11 shrink-0 items-center justify-center rounded border border-rarity-unique/45"
+                          style={{
+                            background:
+                              'radial-gradient(circle at 50% 45%, rgba(201, 162, 75, 0.22) 0%, #09080b 78%)',
+                          }}
+                        >
                           <ItemSprite
                             curs={getUniqueSpriteCurs(u, catalogs)}
                             alt={u.name}
@@ -2005,9 +2019,17 @@ export function ItemSpawner({
                     return (
                       <div
                         key={set.setId}
-                        className="stone-card overflow-hidden rounded-md border-rarity-set/35"
+                        className="stone-card relative overflow-hidden rounded-md border-rarity-set/40 transition-colors hover:border-rarity-set/75"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/25 bg-stone-elevated/70 px-3.5 py-2.5">
+                        <span
+                          className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
+                          style={{
+                            background:
+                              'linear-gradient(90deg, transparent, rgba(54, 211, 105, 0.85), transparent)',
+                          }}
+                          aria-hidden="true"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rarity-set/25 bg-gradient-to-b from-rarity-set/10 to-stone-elevated/70 px-3.5 py-2.5">
                           <button
                             type="button"
                             onClick={() =>

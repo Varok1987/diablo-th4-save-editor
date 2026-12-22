@@ -101,12 +101,13 @@
 
   body {
     margin: 0;
+    position: relative;
     background-color: var(--surface-void);
     background-image:
-      radial-gradient(ellipse 85% 48% at 50% -8%, rgba(168, 31, 38, 0.18), transparent 62%),
-      radial-gradient(ellipse 68% 42% at 50% 108%, rgba(168, 128, 48, 0.11), transparent 68%),
-      radial-gradient(circle at 12% 30%, rgba(138, 109, 47, 0.05), transparent 40%),
-      radial-gradient(circle at 88% 72%, rgba(120, 24, 30, 0.06), transparent 42%),
+      radial-gradient(ellipse 85% 48% at 50% -8%, rgba(168, 31, 38, 0.2), transparent 62%),
+      radial-gradient(ellipse 68% 42% at 50% 108%, rgba(168, 128, 48, 0.12), transparent 68%),
+      radial-gradient(circle at 10% 26%, rgba(168, 128, 48, 0.06), transparent 38%),
+      radial-gradient(circle at 90% 74%, rgba(140, 26, 32, 0.075), transparent 40%),
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E"),
       linear-gradient(180deg, #0b0a0e 0%, #110e16 52%, #09080c 100%);
     background-attachment: fixed;
@@ -114,6 +115,32 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Subtle floating cathedral ember motes along outer margins */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image:
+      radial-gradient(1.5px 1.5px at 8% 72%, rgba(240, 188, 92, 0.42), transparent),
+      radial-gradient(1.5px 1.5px at 16% 24%, rgba(217, 68, 56, 0.36), transparent),
+      radial-gradient(1px 1px at 26% 86%, rgba(224, 189, 111, 0.35), transparent),
+      radial-gradient(1.5px 1.5px at 74% 18%, rgba(240, 188, 92, 0.34), transparent),
+      radial-gradient(1.5px 1.5px at 86% 64%, rgba(217, 68, 56, 0.36), transparent),
+      radial-gradient(1px 1px at 93% 34%, rgba(240, 200, 118, 0.42), transparent),
+      radial-gradient(1px 1px at 4% 48%, rgba(232, 162, 68, 0.32), transparent),
+      radial-gradient(1.5px 1.5px at 96% 82%, rgba(232, 162, 68, 0.32), transparent);
+    background-size: 100% 100%;
+    opacity: 0.65;
+    animation: th4-ember-drift 18s ease-in-out infinite alternate;
+  }
+
+  #root {
+    position: relative;
+    z-index: 1;
   }
 
   h1,
@@ -335,8 +362,10 @@
     animation: th4-ember-pulse 4.5s ease-in-out infinite;
   }
 
-  /* Hammered-gold action button */
+  /* Hammered-gold action button with subtle forged metallic gleam on hover */
   .btn-gold {
+    position: relative;
+    overflow: hidden;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -345,22 +374,41 @@
     font-weight: 600;
     letter-spacing: 0.05em;
     color: #fff6df;
-    background: linear-gradient(180deg, #a68236 0%, #7d5f23 55%, #5d4518 100%);
+    background: linear-gradient(180deg, #b38c3c 0%, #836324 55%, #5c4417 100%);
     border: 1px solid var(--gold-primary);
     box-shadow:
-      0 2px 10px rgba(0, 0, 0, 0.6),
-      inset 0 1px 0 rgba(255, 236, 179, 0.4),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.55);
-    transition: filter 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 90ms ease;
+      0 2px 12px rgba(0, 0, 0, 0.65),
+      inset 0 1px 0 rgba(255, 240, 192, 0.48),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.58);
+    transition: filter 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 90ms ease;
     cursor: pointer;
   }
 
+  .btn-gold::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      115deg,
+      transparent 28%,
+      rgba(255, 245, 210, 0.24) 50%,
+      transparent 72%
+    );
+    transform: translateX(-115%);
+    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .btn-gold:hover:not(:disabled)::after {
+    transform: translateX(115%);
+  }
+
   .btn-gold:hover:not(:disabled) {
-    filter: brightness(1.12);
+    filter: brightness(1.1);
     border-color: var(--gold-bright);
     box-shadow:
-      0 2px 16px rgba(201, 162, 75, 0.28),
-      inset 0 1px 0 rgba(255, 240, 196, 0.55);
+      0 2px 18px rgba(201, 162, 75, 0.34),
+      inset 0 1px 0 rgba(255, 244, 206, 0.6);
   }
 
   .btn-gold:active:not(:disabled) {
@@ -444,17 +492,79 @@
       0 0 0 2px rgba(201, 162, 75, 0.22);
   }
 
-  /* Inventory grid slot cell */
+  /* Inventory grid slot cell with recessed Diablo stone bevel */
   .inv-slot {
-    background: radial-gradient(circle at 50% 35%, #16131c 0%, #0b090e 100%);
-    border: 1px solid rgba(138, 109, 47, 0.26);
-    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.85);
-    transition: border-color 120ms ease, background 120ms ease;
+    background: radial-gradient(circle at 50% 35%, #18141f 0%, #0b090e 100%);
+    border: 1px solid rgba(138, 109, 47, 0.28);
+    box-shadow:
+      inset 0 1px 5px rgba(0, 0, 0, 0.9),
+      inset 1px 1px 0 rgba(255, 240, 200, 0.03),
+      inset -1px -1px 0 rgba(0, 0, 0, 0.65);
+    transition: border-color 130ms ease, background 130ms ease, box-shadow 130ms ease;
   }
 
   .inv-slot:hover {
-    border-color: rgba(201, 162, 75, 0.68);
-    background: radial-gradient(circle at 50% 35%, #221d2b 0%, #100d15 100%);
+    border-color: rgba(201, 162, 75, 0.72);
+    background: radial-gradient(circle at 50% 35%, #241f2e 0%, #110e17 100%);
+    box-shadow:
+      inset 0 1px 5px rgba(0, 0, 0, 0.8),
+      inset 0 0 10px rgba(201, 162, 75, 0.1);
+  }
+
+  /* Engraved Sanctuary top trim bar */
+  .sanctuary-top-trim {
+    height: 2px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(158, 31, 36, 0.55) 14%,
+      rgba(201, 162, 75, 0.85) 38%,
+      rgba(243, 220, 155, 0.95) 50%,
+      rgba(201, 162, 75, 0.85) 62%,
+      rgba(158, 31, 36, 0.55) 86%,
+      transparent 100%
+    );
+  }
+
+  /* Forged Gothic range slider (Stash Vault tab unlock slider) */
+  input[type="range"].sanctuary-range {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    border-radius: 9999px;
+    background: linear-gradient(180deg, #09080b 0%, #15121a 100%);
+    border: 1px solid rgba(138, 109, 47, 0.45);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9);
+  }
+
+  input[type="range"].sanctuary-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 15px;
+    height: 15px;
+    border-radius: 3px;
+    transform: rotate(45deg);
+    background: linear-gradient(135deg, #f3dc9b 0%, #b88c34 60%, #6d5019 100%);
+    border: 1px solid #ffe8b0;
+    box-shadow: 0 0 10px rgba(201, 162, 75, 0.65);
+    cursor: pointer;
+    transition: transform 120ms ease, filter 120ms ease;
+  }
+
+  input[type="range"].sanctuary-range::-webkit-slider-thumb:hover {
+    filter: brightness(1.15);
+    transform: rotate(45deg) scale(1.08);
+  }
+
+  input[type="range"].sanctuary-range::-moz-range-thumb {
+    width: 15px;
+    height: 15px;
+    border-radius: 3px;
+    transform: rotate(45deg);
+    background: linear-gradient(135deg, #f3dc9b 0%, #b88c34 60%, #6d5019 100%);
+    border: 1px solid #ffe8b0;
+    box-shadow: 0 0 10px rgba(201, 162, 75, 0.65);
+    cursor: pointer;
   }
 
   /* Authentic Diablo-style item hover tooltip */
@@ -576,7 +686,23 @@
   }
 }
 
+@keyframes th4-ember-drift {
+  0% {
+    transform: translateY(8px);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(-6px);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translateY(-16px);
+    opacity: 0.5;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  body::before,
   .animate-toast-in,
   .animate-modal-in,
   .animate-backdrop-in,

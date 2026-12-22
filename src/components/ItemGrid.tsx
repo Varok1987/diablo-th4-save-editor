@@ -425,13 +425,31 @@ export function ItemGrid({
           </span>
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-[11px] text-ash">
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ash">
           <span>
             {totalItems} {totalItems === 1 ? 'item' : 'items'}
           </span>
           <span className="text-rune">·</span>
-          <span>
-            {occupiedCellCount}/{totalCells} cells
+          <span className="inline-flex items-center gap-1.5">
+            <span>
+              {occupiedCellCount}/{totalCells} cells
+            </span>
+            <span
+              className="hidden h-1.5 w-12 overflow-hidden rounded-full border border-gold-dim/30 bg-obsidian sm:inline-block"
+              title={`${Math.round((occupiedCellCount / Math.max(1, totalCells)) * 100)}% full`}
+              aria-hidden="true"
+            >
+              <span
+                className={`block h-full transition-all duration-150 ${
+                  occupiedCellCount / Math.max(1, totalCells) >= 0.85
+                    ? 'bg-crimson-bright'
+                    : 'bg-gradient-to-r from-gold-dim to-gold-bright'
+                }`}
+                style={{
+                  width: `${Math.min(100, (occupiedCellCount / Math.max(1, totalCells)) * 100)}%`,
+                }}
+              />
+            </span>
           </span>
           {onAutoSort && (
             <button
@@ -635,14 +653,25 @@ export function ItemGrid({
                     style={tileStyle}
                     aria-label={`${info.name} (${rarityMeta.label}, ${footprint.w}x${footprint.h} at col ${footprint.col} row ${footprint.row})`}
                     aria-pressed={selected}
-                    className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-[2px] border text-center transition-[filter,transform] duration-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright ${
+                    className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-[2px] border text-center transition-[filter,transform,box-shadow] duration-120 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright ${
                       rarityMeta.bgClass
                     } ${rarityMeta.borderClass} ${
+                      info.totalSockets > 0 && !isTiny ? 'px-0.5 pt-0.5 pb-3' : ''
+                    } ${
                       isMoveActive
                         ? 'pointer-events-none'
-                        : 'pointer-events-auto cursor-grab hover:brightness-115 active:cursor-grabbing'
+                        : 'pointer-events-auto cursor-grab hover:brightness-120 active:cursor-grabbing'
                     }`}
                   >
+                    {/* Subtle Top Rarity Shimmer Rim */}
+                    <span
+                      className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-85"
+                      style={{
+                        background: `linear-gradient(90deg, transparent, ${accentHex}, transparent)`,
+                      }}
+                      aria-hidden="true"
+                    />
+
                     {/* Authentic Diablo Pixel Artwork (falls back cleanly to shortCode/name) */}
                     <PkItemSprite
                       item={item}
@@ -672,11 +701,11 @@ export function ItemGrid({
                     {/* Compact Socket Pips Overlay (bottom edge, socketed items only) */}
                     {info.totalSockets > 0 && (
                       <div className="pointer-events-none absolute inset-x-0 bottom-0.5 z-10 flex items-center justify-center">
-                        <span className="rounded-full bg-obsidian/75 px-1 py-0.5 shadow">
+                        <span className="inline-flex items-center rounded-full bg-obsidian/80 px-1 py-0.5 shadow">
                           <SocketPips
                             item={item}
                             totalSockets={info.totalSockets}
-                            compact={isTiny || footprint.w === 1}
+                            compact
                           />
                         </span>
                       </div>

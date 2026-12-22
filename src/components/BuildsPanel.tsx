@@ -610,7 +610,7 @@ export function BuildsPanel({
         <div className="flex flex-col gap-4">
           {/* Live Build Telemetry Strip */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="stone-inset rounded-md px-3.5 py-2.5">
+            <div className="stone-inset relative overflow-hidden rounded-md border-t-2 border-t-gold/70 px-3.5 py-2.5">
               <span className="block font-mono text-[10px] tracking-wider text-rune uppercase">
                 Active Subclass
               </span>
@@ -625,8 +625,10 @@ export function BuildsPanel({
             </div>
 
             <div
-              className={`stone-inset rounded-md px-3.5 py-2.5 ${
-                statSumOverCap ? 'border-crimson-bright/65' : ''
+              className={`stone-inset relative overflow-hidden rounded-md border-t-2 px-3.5 py-2.5 ${
+                statSumOverCap
+                  ? 'border-crimson-bright/65 border-t-crimson-bright'
+                  : 'border-t-parchment/45'
               }`}
             >
               <span className="block font-mono text-[10px] tracking-wider text-rune uppercase">
@@ -648,7 +650,7 @@ export function BuildsPanel({
               </div>
             </div>
 
-            <div className="stone-inset rounded-md px-3.5 py-2.5">
+            <div className="stone-inset relative overflow-hidden rounded-md border-t-2 border-t-mana-bright/70 px-3.5 py-2.5">
               <span className="block font-mono text-[10px] tracking-wider text-rune uppercase">
                 Max Safe Spell Lv
               </span>
@@ -663,8 +665,10 @@ export function BuildsPanel({
             </div>
 
             <div
-              className={`stone-inset rounded-md px-3.5 py-2.5 ${
-                !report.safe ? 'border-crimson-bright/65 bg-crimson/10' : ''
+              className={`stone-inset relative overflow-hidden rounded-md border-t-2 px-3.5 py-2.5 ${
+                !report.safe
+                  ? 'border-crimson-bright/65 border-t-crimson-bright bg-crimson/10'
+                  : 'border-t-rarity-set/75'
               }`}
             >
               <span className="block font-mono text-[10px] tracking-wider text-rune uppercase">
@@ -746,7 +750,7 @@ export function BuildsPanel({
                   onClick={() => setActiveSubTab(id)}
                   className={`inline-flex cursor-pointer items-center gap-2 rounded border px-3.5 py-2 font-display text-xs font-semibold tracking-wider uppercase transition-all ${
                     isActive
-                      ? 'border-gold bg-stone-elevated text-gold-bright shadow-[var(--shadow-gold-glow)]'
+                      ? 'border-gold bg-gradient-to-b from-gold/16 to-stone-elevated text-gold-bright shadow-[var(--shadow-gold-glow)]'
                       : 'border-gold-dim/30 bg-stone/70 text-ash hover:border-gold-dim/75 hover:bg-stone-hover hover:text-parchment'
                   }`}
                 >

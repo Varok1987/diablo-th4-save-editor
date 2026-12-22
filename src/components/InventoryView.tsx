@@ -679,8 +679,8 @@ export function InventoryView({
                         occupied ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                       }`}
                     >
-                      {/* Hotkey Number Badge (1..8) */}
-                      <span className="pointer-events-none absolute top-0.5 left-1 z-10 font-mono text-[8px] font-semibold leading-none text-rune/90">
+                      {/* Engraved Brass Hotkey Badge (1..8) */}
+                      <span className="pointer-events-none absolute top-0.5 left-0.5 z-10 rounded-xs border border-gold-dim/45 bg-obsidian/90 px-1 py-0.25 font-mono text-[8px] font-bold leading-none text-gold shadow">
                         {slotIdx + 1}
                       </span>
 
@@ -921,7 +921,7 @@ export function InventoryView({
                   )
                 }
                 aria-label="Unlocked stash tabs slider"
-                className="h-2 min-w-[120px] flex-1 cursor-pointer accent-gold"
+                className="sanctuary-range min-w-[120px] flex-1 cursor-pointer"
               />
             </div>
 
@@ -934,7 +934,7 @@ export function InventoryView({
             )}
           </div>
 
-          <hr className="gold-divider my-3.5" />
+          <div className="gold-divider-ornate my-3" aria-hidden="true" />
 
           {/* Populated Shared Stash Pages Quick-Jump Pills */}
           <div>

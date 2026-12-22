@@ -24,6 +24,7 @@ import {
   getCompositeSubclassId,
   getSubclassTriple,
 } from '@/engine/hero';
+import { isEmptyPkItem } from '@/engine/pkitem';
 import type { GameCatalogs } from '@/types/catalog';
 import type { LoadedSave } from '@/types/save';
 import type { EditorTabId } from '@/types/ui';
@@ -112,8 +113,19 @@ export function HeaderBar({
     ? (GAME_MODE_NAMES[hero.gameMode] ?? `Mode ${hero.gameMode}`)
     : null;
 
+  const equippedCount = hero
+    ? hero.invBody.reduce((acc, it) => acc + (it && !isEmptyPkItem(it) ? 1 : 0), 0)
+    : 0;
+  const populatedStashPages = save?.sharedStash
+    ? save.sharedStash.pages.reduce(
+        (acc, p) => acc + (p && p.items.some((it) => it && !isEmptyPkItem(it)) ? 1 : 0),
+        0,
+      )
+    : 0;
+
   return (
-    <header className="sticky top-0 z-30 border-b border-gold-dim/55 bg-obsidian/95 shadow-[0_8px_28px_rgba(0,0,0,0.75)] backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-gold-dim/55 bg-obsidian/95 shadow-[0_8px_28px_rgba(0,0,0,0.78)] backdrop-blur-md">
+      <div className="sanctuary-top-trim w-full" aria-hidden="true" />
       <input
         ref={fileInputRef}
         type="file"
@@ -329,6 +341,30 @@ export function HeaderBar({
                       aria-hidden="true"
                     />
                     <span>{label}</span>
+                    {id === 'inventory' && equippedCount > 0 && (
+                      <span
+                        className={`rounded px-1.5 py-0.25 font-mono text-[10px] ${
+                          isActive
+                            ? 'bg-obsidian/80 text-gold-bright'
+                            : 'bg-stone-recessed/90 text-rune'
+                        }`}
+                        title={`${equippedCount} equipped item(s)`}
+                      >
+                        {equippedCount}
+                      </span>
+                    )}
+                    {id === 'stash' && populatedStashPages > 0 && (
+                      <span
+                        className={`rounded px-1.5 py-0.25 font-mono text-[10px] ${
+                          isActive
+                            ? 'bg-obsidian/80 text-gold-bright'
+                            : 'bg-stone-recessed/90 text-rune'
+                        }`}
+                        title={`${populatedStashPages} populated Shared Stash page(s)`}
+                      >
+                        {populatedStashPages}p
+                      </span>
+                    )}
                     {showWarn && (
                       <span
                         className="inline-flex items-center gap-0.5 rounded-full border border-crimson-bright/70 bg-crimson/35 px-1.5 py-0.25 font-mono text-[10px] font-bold text-crimson-bright"
