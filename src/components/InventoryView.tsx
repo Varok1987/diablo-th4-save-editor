@@ -374,7 +374,7 @@ export function InventoryView({
     const isBackpack = activeBagContainer === 'invList';
 
     return (
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(310px,360px)_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(320px,364px)_minmax(0,1fr)]">
         {/* Left Column: 17-Slot Equipment Paperdoll + Weapon Swap */}
         <Paperdoll
           hero={save.hero}

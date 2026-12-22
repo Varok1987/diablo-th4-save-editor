@@ -374,11 +374,13 @@ export function Paperdoll({
             : `${opts.slotMetaName}: Empty`
         }
         aria-pressed={opts.isSelected}
-        className={`inv-slot group relative flex flex-col items-center justify-center overflow-hidden rounded-[3px] text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright ${
+        className={`inv-slot group relative flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-[3px] text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright ${
           occupied
             ? opts.compact
               ? 'p-0.5'
-              : 'p-1'
+              : info.totalSockets > 0
+                ? 'px-1 pt-1 pb-3.5'
+                : 'p-1'
             : opts.compact
               ? 'justify-between px-1 py-1'
               : 'justify-between px-1.5 py-1.5'
@@ -414,11 +416,11 @@ export function Paperdoll({
             {/* Overlaid Bottom Socket Pips */}
             {info.totalSockets > 0 && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0.5 z-10 flex items-center justify-center">
-                <span className="rounded-full bg-obsidian/75 px-1 py-0.5 shadow">
+                <span className="inline-flex items-center rounded-full bg-obsidian/80 px-1 py-0.5 shadow">
                   <SocketPips
                     item={opts.item}
                     totalSockets={info.totalSockets}
-                    compact={opts.compact}
+                    compact
                   />
                 </span>
               </div>
@@ -446,7 +448,7 @@ export function Paperdoll({
   };
 
   return (
-    <div className="stone-panel rounded-md p-4">
+    <div className="stone-panel min-w-0 rounded-md p-3.5">
       {/* Header */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-gold-dim/35 pb-2.5">
         <div>
@@ -461,7 +463,7 @@ export function Paperdoll({
       </div>
 
       {/* Symmetric 5-Col × 6-Row Gothic Paperdoll Well */}
-      <div className="stone-inset relative rounded-md p-3">
+      <div className="stone-inset relative overflow-hidden rounded-md p-2.5">
         {/* Subtle decorative corner runes / silhouette backdrop */}
         <div
           className="pointer-events-none absolute inset-0 rounded-md opacity-20"
@@ -473,10 +475,10 @@ export function Paperdoll({
         />
 
         <div
-          className="relative grid gap-1.5"
+          className="relative grid w-full gap-1.5"
           style={{
             gridTemplateColumns:
-              'minmax(68px, 2fr) minmax(48px, 1.15fr) minmax(78px, 2.1fr) minmax(48px, 1.15fr) minmax(68px, 2fr)',
+              'minmax(0, 1.75fr) minmax(0, 1.18fr) minmax(0, 1.85fr) minmax(0, 1.18fr) minmax(0, 1.75fr)',
             gridTemplateRows: 'repeat(6, 48px)',
           }}
         >
@@ -495,7 +497,7 @@ export function Paperdoll({
                   gridColumn: `${p.colStart} / span 1`,
                   gridRow: `${p.rowStart} / span ${p.rowSpan}`,
                 }}
-                className="flex"
+                className="flex min-w-0"
               >
                 {renderSlotTile({
                   item,
@@ -549,7 +551,7 @@ export function Paperdoll({
                     const isSelected =
                       selectedRef?.container === 'weaponSwap' && selectedRef.index === ws.index;
                     return (
-                      <div key={ws.index} className="h-[74px]">
+                      <div key={ws.index} className="h-[82px] min-w-0">
                         {renderSlotTile({
                           item,
                           slotRef: { container: 'weaponSwap', index: ws.index },

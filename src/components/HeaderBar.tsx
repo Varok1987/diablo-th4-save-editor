@@ -152,11 +152,11 @@ export function HeaderBar({
                   Lv. {hero.level}
                 </span>
                 <span className="hidden text-ash md:inline">{modeName}</span>
-                <span className="hidden text-gold-muted xl:inline" aria-hidden="true">
+                <span className="hidden text-gold-muted 2xl:inline" aria-hidden="true">
                   ·
                 </span>
                 <span
-                  className="hidden max-w-[140px] truncate font-mono text-[11px] text-rune xl:inline"
+                  className="hidden max-w-[140px] truncate font-mono text-[11px] text-rune 2xl:inline"
                   title={save.fileName}
                 >
                   {save.fileName}
@@ -253,11 +253,12 @@ export function HeaderBar({
                 <button
                   type="button"
                   onClick={onCloseSave}
-                  className="btn-stone rounded px-2.5 py-1.5 text-xs uppercase"
+                  className="btn-stone rounded px-2 py-1.5 text-xs uppercase"
                   title="Close current save and return to drop zone"
+                  aria-label="Close current save"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden md:inline">Close</span>
+                  <span className="hidden 2xl:inline">Close</span>
                 </button>
 
                 <button
