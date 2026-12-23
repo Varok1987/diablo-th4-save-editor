@@ -20,6 +20,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { SpellSprite } from '@/components/ItemSprite';
 import { StonePanel } from '@/components/StonePanel';
 import {
   PERK_COUNT,
@@ -118,6 +119,47 @@ function isSpellSubclassBitSet(subclassMask: number, compositeSubclassId: number
 function isSpellValidForSubclass(spell: SpellEntry, compositeSubclassId: number): boolean {
   if (spell.bookId === -1) return false;
   return isSpellSubclassBitSet(spell.subclassMask, compositeSubclassId);
+}
+
+interface SpellElementMeta {
+  readonly label: string;
+  readonly badgeClass: string;
+}
+
+const SPELL_ELEMENT_META: Readonly<Record<number, SpellElementMeta>> = {
+  0: {
+    label: 'Physical',
+    badgeClass: 'border-slate-400/35 bg-slate-500/12 text-slate-300',
+  },
+  1: {
+    label: 'Fire',
+    badgeClass: 'border-orange-500/45 bg-orange-600/15 text-orange-300',
+  },
+  2: {
+    label: 'Lightning',
+    badgeClass: 'border-sky-400/45 bg-sky-500/15 text-sky-300',
+  },
+  3: {
+    label: 'Arcane',
+    badgeClass: 'border-rarity-gem/45 bg-rarity-gem/12 text-rarity-gem',
+  },
+  4: {
+    label: 'Acid',
+    badgeClass: 'border-lime-400/45 bg-lime-500/14 text-lime-300',
+  },
+  5: {
+    label: 'Holy',
+    badgeClass: 'border-rarity-rare/50 bg-rarity-rare/14 text-rarity-rare',
+  },
+  6: {
+    label: 'Cold',
+    badgeClass: 'border-cyan-400/45 bg-cyan-500/15 text-cyan-300',
+  },
+};
+
+function getSpellElementMeta(element: number | undefined): SpellElementMeta | null {
+  if (element === undefined || element < 0) return null;
+  return SPELL_ELEMENT_META[element] ?? null;
 }
 
 function matchesSearchTokens(haystack: string, query: string): boolean {
@@ -243,7 +285,8 @@ export function BuildsPanel({
         return false;
       }
       if (spellSearch.trim()) {
-        const haystack = `${sp.name} #${sp.id} ${sp.id}`;
+        const elementLabel = getSpellElementMeta(sp.element)?.label ?? '';
+        const haystack = `${sp.name} #${sp.id} ${sp.id} ${elementLabel}`;
         if (!matchesSearchTokens(haystack, spellSearch)) {
           return false;
         }
@@ -895,11 +938,27 @@ export function BuildsPanel({
                     const level = hero.spellLevels[spell.id] ?? 0;
                     const overCap = level > report.maxSpellLevel;
                     const isInvalidActive = !valid && (memorized || level > 0);
+                    const isLearned = memorized || level > 0;
+                    const elementMeta = getSpellElementMeta(spell.element);
+
+                    const iconFrameClass = isInvalidActive
+                      ? 'border-crimson-bright/85 bg-crimson/20 shadow-[0_0_12px_rgba(217,56,58,0.38)]'
+                      : overCap
+                        ? 'border-rarity-rare/80 bg-stone-recessed shadow-[0_0_10px_rgba(245,208,76,0.25)]'
+                        : memorized && valid
+                          ? 'border-gold/80 bg-stone-recessed shadow-[0_0_12px_rgba(92,140,255,0.28),inset_0_0_0_1px_rgba(224,189,111,0.32)]'
+                          : 'border-gold-dim/35 bg-obsidian group-hover:border-gold-dim/70';
+
+                    const iconSpriteClass = isInvalidActive
+                      ? 'h-full w-full opacity-100'
+                      : isLearned
+                        ? 'h-full w-full opacity-100 transition-transform duration-150 group-hover:scale-[1.03]'
+                        : 'h-full w-full opacity-55 grayscale-[45%] transition-all duration-150 group-hover:opacity-90 group-hover:grayscale-0';
 
                     return (
                       <div
                         key={spell.id}
-                        className={`stone-card flex flex-col justify-between gap-3 rounded-md p-3.5 transition-colors ${
+                        className={`group stone-card flex flex-col justify-between gap-3 rounded-md p-3.5 transition-colors ${
                           isInvalidActive
                             ? 'border-crimson-bright/70 bg-crimson/10'
                             : overCap
@@ -909,45 +968,78 @@ export function BuildsPanel({
                                 : ''
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={`font-display truncate text-xs font-bold tracking-wide ${
-                                  memorized ? 'text-gold-bright' : 'text-parchment'
-                                }`}
-                                title={spell.name}
-                              >
-                                {spell.name || `Spell #${spell.id}`}
-                              </span>
-                              <span className="shrink-0 font-mono text-[10px] text-rune">
-                                #{spell.id}
-                              </span>
-                            </div>
+                        <div className="flex items-start gap-3">
+                          {/* Carved Dark-Stone Gilded Spell Icon Frame (52×52) */}
+                          <div
+                            className={`flex h-[52px] w-[52px] shrink-0 items-center justify-center overflow-hidden rounded-[3px] border p-0.5 transition-all ${iconFrameClass}`}
+                          >
+                            <SpellSprite
+                              spellId={spell.id}
+                              catalogs={catalogs}
+                              compositeSubclassId={compositeSubclassId}
+                              variant="blue"
+                              alt={spell.name || `Spell #${spell.id}`}
+                              className={iconSpriteClass}
+                              fallback={
+                                <BookOpen className="h-5 w-5 text-rune" aria-hidden="true" />
+                              }
+                            />
                           </div>
 
-                          <span
-                            className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
-                              valid
-                                ? 'border-rarity-set/45 bg-rarity-set/12 text-rarity-set'
-                                : 'border-crimson-bright/50 bg-crimson/18 text-crimson-bright'
-                            }`}
-                            title={
-                              valid
-                                ? `Allowed for ${subclassName}`
-                                : spell.bookId === -1
-                                  ? 'Unlearnable via spellbook (bookId = -1; cleared by ValidateSpellClassMasks)'
-                                  : !maskMatch
-                                    ? `Restricted — not in ${subclassName} subclassMask`
-                                    : 'Restricted'
-                            }
-                          >
-                            {valid
-                              ? 'Valid'
-                              : spell.bookId === -1
-                                ? 'Restricted · No Book'
-                                : 'Restricted'}
-                          </span>
+                          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex min-w-0 items-baseline gap-1.5">
+                                <span
+                                  className={`font-display truncate text-xs font-bold tracking-wide ${
+                                    isInvalidActive
+                                      ? 'text-crimson-bright'
+                                      : memorized
+                                        ? 'text-gold-bright'
+                                        : 'text-parchment'
+                                  }`}
+                                  title={spell.name}
+                                >
+                                  {spell.name || `Spell #${spell.id}`}
+                                </span>
+                                <span className="shrink-0 font-mono text-[10px] text-rune">
+                                  #{spell.id}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+                                  valid
+                                    ? 'border-rarity-set/45 bg-rarity-set/12 text-rarity-set'
+                                    : 'border-crimson-bright/50 bg-crimson/18 text-crimson-bright'
+                                }`}
+                                title={
+                                  valid
+                                    ? `Allowed for ${subclassName}`
+                                    : spell.bookId === -1
+                                      ? 'Unlearnable via spellbook (bookId = -1; cleared by ValidateSpellClassMasks)'
+                                      : !maskMatch
+                                        ? `Restricted — not in ${subclassName} subclassMask`
+                                        : 'Restricted'
+                                }
+                              >
+                                {valid
+                                  ? 'Valid'
+                                  : spell.bookId === -1
+                                    ? 'Restricted · No Book'
+                                    : 'Restricted'}
+                              </span>
+
+                              {elementMeta && (
+                                <span
+                                  className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${elementMeta.badgeClass}`}
+                                >
+                                  {elementMeta.label}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gold-dim/20 pt-2.5">

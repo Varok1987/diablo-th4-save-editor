@@ -1186,6 +1186,8 @@ def export_all(exe_path: str | Path, mor_path: str | Path | None = None) -> None
     spell_name_map: dict[int, str] = {}
     for sp_id in range(1, SPELL_COUNT):
         raw = pe.read_va(VA_SPELL_DATA + sp_id * SPELL_STRIDE, SPELL_STRIDE)
+        icon = struct.unpack_from("<H", raw, 0x01)[0]
+        element = struct.unpack_from("<b", raw, 0x03)[0]
         sp_name = pe.read_cstr(struct.unpack_from("<I", raw, 0x06)[0], 64)
         book_id = struct.unpack_from("<i", raw, 0x0E)[0]
         subclass_mask = struct.unpack_from("<I", raw, 0x23)[0]
@@ -1196,6 +1198,8 @@ def export_all(exe_path: str | Path, mor_path: str | Path | None = None) -> None
                 "name": sp_name,
                 "bookId": book_id,
                 "subclassMask": subclass_mask,
+                "icon": icon,
+                "element": element,
             }
         )
 

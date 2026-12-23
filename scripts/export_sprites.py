@@ -55,6 +55,15 @@ CEL_TH2_PATH = r"data\inv\TH2objcurs.cel"
 CEL_TH3_PATH = r"data\inv\TH3objcurs.cel"
 PAL_TOWN_PATH = r"levels\towndata\town.pal"
 
+# Spell icon CEL & color translation tables (verified in DrawSpellCel 0x01FFB775, #256)
+CEL_SPELICON_PATH = r"Data\SpelIcon.CEL"
+TRN_ACT_BLUE_PATH = r"X\other\ActBlue.trn"
+TRN_ORANGE_PATH = r"X\other\Orange.trn"
+SPELL_ICON_W = 56
+SPELL_ICON_H = 56
+# Dynamic subclass/context icon overrides from GetSpellIcon (0x020088C9)
+SPELL_OVERRIDE_ICONS: tuple[int, ...] = (16, 31, 65, 67, 79, 100, 158, 164, 174, 177, 211, 239)
+
 CEL_TH2_START_IDX = 180   # 0x00B4
 CEL_TH3_START_IDX = 3897  # 0x0F39
 
@@ -393,6 +402,7 @@ class CelArchive:
         palette_rgba: list[bytes],
         fixed_w: int | None = None,
         min_h: int = 0,
+        has_header: bool = True,
     ) -> Image.Image:
         """Decode a single 0-based CEL frame into an upright RGBA PIL Image."""
         if not (0 <= frame_0based < self.n_frames):
@@ -403,8 +413,11 @@ class CelArchive:
             raise ValueError(f"{self.name}: empty frame {frame_0based}")
 
         cel = self.data
-        hdr_skip = struct.unpack_from("<H", cel, f_start)[0]
-        data_start = f_start + hdr_skip
+        if has_header:
+            hdr_skip = struct.unpack_from("<H", cel, f_start)[0]
+            data_start = f_start + hdr_skip
+        else:
+            data_start = f_start
 
         w, decoded_rows = self._infer_dims(data_start, f_end, fixed_w=fixed_w)
         h = max(decoded_rows, min_h)
@@ -444,6 +457,13 @@ def load_palette_rgba(pal_bytes: bytes) -> list[bytes]:
         bytes((pal_bytes[i * 3], pal_bytes[i * 3 + 1], pal_bytes[i * 3 + 2], 255))
         for i in range(256)
     ]
+
+
+def apply_trn_palette(base_palette_rgba: list[bytes], trn_bytes: bytes) -> list[bytes]:
+    """Translate a 256-entry RGBA palette through a Diablo/TH4 256-byte `.TRN` color table."""
+    if len(trn_bytes) != 256:
+        raise ValueError(f"Expected 256-byte TRN table, got {len(trn_bytes)} bytes")
+    return [base_palette_rgba[trn_bytes[i]] for i in range(256)]
 
 
 # ============================================================================
@@ -762,8 +782,118 @@ def export_sprites(
     return summary
 
 
+def collect_referenced_spell_icons(spells: Iterable[dict[str, object]]) -> list[int]:
+    icon_set: set[int] = set(SPELL_OVERRIDE_ICONS)
+    for sp in spells:
+        icon = sp.get("icon")
+        if isinstance(icon, int) and icon > 0:
+            icon_set.add(icon)
+    return sorted(icon_set)
+
+
+def export_spell_sprites(game_path: str | Path) -> dict[str, object]:
+    """
+    Export all TH4 spell icons from `Data\\SpelIcon.CEL` (56x56, headerless bottom-up RLE)
+    in both `ActBlue.trn` (key `<icon>`) and `Orange.trn` (key `o:<icon>`) variants into a
+    single lossless WebP atlas (`public/sprites/spells.webp`) + `public/sprites/spells_manifest.json`.
+    """
+    t0 = time.time()
+    p = Path(game_path)
+    game_dir = p.parent if p.is_file() else p
+    mor_file = game_dir / "TH4data.mor"
+    if not mor_file.is_file():
+        raise FileNotFoundError(f"TH4data.mor not found at {mor_file}")
+
+    classes_doc = json.loads((DATA_DIR / "classes.json").read_text(encoding="utf-8"))
+    spells = classes_doc.get("spells", [])
+    icon_ids = collect_referenced_spell_icons(spells)
+
+    base_pal = load_palette_rgba(read_mpq_entry(mor_file, PAL_TOWN_PATH))
+    pal_blue = apply_trn_palette(base_pal, read_mpq_entry(mor_file, TRN_ACT_BLUE_PATH))
+    pal_orange = apply_trn_palette(base_pal, read_mpq_entry(mor_file, TRN_ORANGE_PATH))
+
+    cel_spells = CelArchive(read_mpq_entry(mor_file, CEL_SPELICON_PATH), CEL_SPELICON_PATH)
+
+    decoded: list[tuple[str, Image.Image]] = []
+    missing: list[int] = []
+
+    for icon_id in icon_ids:
+        frame_0based = icon_id - 1
+        if not (0 <= frame_0based < cel_spells.n_frames):
+            missing.append(icon_id)
+            continue
+        img_blue = cel_spells.decode_frame(
+            frame_0based,
+            pal_blue,
+            fixed_w=SPELL_ICON_W,
+            min_h=SPELL_ICON_H,
+            has_header=False,
+        )
+        img_orange = cel_spells.decode_frame(
+            frame_0based,
+            pal_orange,
+            fixed_w=SPELL_ICON_W,
+            min_h=SPELL_ICON_H,
+            has_header=False,
+        )
+        decoded.append((str(icon_id), img_blue))
+        decoded.append((f"o:{icon_id}", img_orange))
+
+    # Pack all 56x56 frames into a single crisp grid WebP atlas
+    cols = 12
+    total_frames = len(decoded)
+    rows = (total_frames + cols - 1) // cols if total_frames > 0 else 1
+    cell_w = SPELL_ICON_W + SPRITE_PAD
+    cell_h = SPELL_ICON_H + SPRITE_PAD
+    atlas_w = cols * cell_w + SPRITE_PAD
+    atlas_h = rows * cell_h + SPRITE_PAD
+
+    sheet = Image.new("RGBA", (atlas_w, atlas_h), (0, 0, 0, 0))
+    frames_meta: dict[str, list[int]] = {}
+    for idx, (key, img) in enumerate(decoded):
+        r = idx // cols
+        c = idx % cols
+        x = SPRITE_PAD + c * cell_w
+        y = SPRITE_PAD + r * cell_h
+        sheet.paste(img, (x, y))
+        frames_meta[key] = [0, x, y, img.width, img.height]
+
+    SPRITES_DIR.mkdir(parents=True, exist_ok=True)
+    webp_path = SPRITES_DIR / "spells.webp"
+    sheet.save(webp_path, "WEBP", lossless=True, quality=100, method=6)
+
+    manifest = {
+        "version": TH4_VERSION,
+        "atlases": [{"file": "spells.webp", "w": atlas_w, "h": atlas_h}],
+        "frames": frames_meta,
+    }
+    manifest_path = SPRITES_DIR / "spells_manifest.json"
+    manifest_path.write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
+
+    webp_bytes = webp_path.stat().st_size
+    manifest_bytes = manifest_path.stat().st_size
+    elapsed = time.time() - t0
+
+    print(
+        f"Exported {len(icon_ids) - len(missing)}/{len(icon_ids)} TH4 v{TH4_VERSION} spell icons "
+        f"({total_frames} frames: blue+orange, missing={len(missing)}) -> spells.webp "
+        f"({atlas_w}x{atlas_h}, {webp_bytes:,} B, manifest={manifest_bytes:,} B) in {elapsed:.2f}s"
+    )
+    return {
+        "icons": len(icon_ids),
+        "frames": total_frames,
+        "missing": len(missing),
+        "missingIcons": missing,
+        "atlasW": atlas_w,
+        "atlasH": atlas_h,
+        "webpBytes": webp_bytes,
+        "manifestBytes": manifest_bytes,
+        "elapsedSec": round(elapsed, 2),
+    }
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Export TH4 v0.872 item sprites to lossless WebP atlases.")
+    parser = argparse.ArgumentParser(description="Export TH4 v0.872 item and spell sprites to lossless WebP atlases.")
     parser.add_argument(
         "game_path",
         nargs="?",
@@ -775,9 +905,19 @@ def main() -> int:
         default=None,
         help="Optional output PNG path for the 16-item visual verification contact sheet.",
     )
+    parser.add_argument(
+        "--spells-only",
+        action="store_true",
+        help="Export only spell icons (public/sprites/spells.webp + spells_manifest.json).",
+    )
     args = parser.parse_args()
+    if args.spells_only:
+        s_res = export_spell_sprites(args.game_path)
+        return 0 if s_res["missing"] == 0 else 1
+
     res = export_sprites(args.game_path, contact_sheet_path=args.contact_sheet)
-    return 0 if res["missing"] == 0 else 1
+    s_res = export_spell_sprites(args.game_path)
+    return 0 if (res["missing"] == 0 and s_res["missing"] == 0) else 1
 
 
 if __name__ == "__main__":

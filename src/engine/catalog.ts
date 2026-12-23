@@ -130,6 +130,8 @@ function normalizeClassData(raw: ClassData | Record<string, unknown>): ClassData
           name: String(sp.name ?? ''),
           bookId: typeof sp.bookId === 'number' ? sp.bookId : -1,
           subclassMask: Number(sp.subclassMask) >>> 0,
+          icon: typeof sp.icon === 'number' ? sp.icon : undefined,
+          element: typeof sp.element === 'number' ? sp.element : undefined,
         };
       })
     : undefined;

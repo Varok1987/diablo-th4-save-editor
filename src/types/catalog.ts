@@ -146,6 +146,10 @@ export interface SpellEntry {
   readonly bookId: number;
   /** Bitmask over composite subclass IDs (0..30) */
   readonly subclassMask: number;
+  /** 1-based `SpelIcon.CEL` frame index (`SpellData + 0x01`) */
+  readonly icon?: number;
+  /** Element / School (`SpellData + 0x03`: 0=Phys, 1=Fire, 2=Light, 3=Arcane, 4=Acid, 5=Holy, 6=Cold, -1=Neutral) */
+  readonly element?: number;
 }
 
 export interface ClassData {

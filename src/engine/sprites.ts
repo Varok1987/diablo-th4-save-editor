@@ -190,3 +190,151 @@ export function resolveSprite(
     atlasH: atlas.h,
   };
 }
+
+// ============================================================================
+// Spell Icon Sprite Atlas (`Data\SpelIcon.CEL` + `ActBlue.trn` / `Orange.trn`)
+// ============================================================================
+
+export type SpellIconVariant = 'blue' | 'orange';
+
+const SUMMON_ICON_OVERRIDES: Readonly<Record<number, Readonly<Record<number, number>>>> = {
+  // Subclass 10 (Demonologist): Lesser / Common / Greater summon
+  10: { 52: 177, 53: 79, 54: 164 },
+  // Subclass 11 (Necromancer): Lesser / Common / Greater summon
+  11: { 52: 65, 53: 31, 54: 67 },
+  // Subclass 12 (Beastmaster): Lesser / Common / Greater summon
+  12: { 52: 174, 53: 133, 54: 158 },
+};
+
+function normalizeSpriteManifest(raw: unknown): SpriteManifest | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.version !== 'string' ||
+    !Array.isArray(obj.atlases) ||
+    typeof obj.frames !== 'object' ||
+    obj.frames === null
+  ) {
+    return null;
+  }
+
+  // Canonical `SpriteManifest` shape: atlases = [{ file, w, h }]
+  if (
+    obj.atlases.length === 0 ||
+    (typeof obj.atlases[0] === 'object' && obj.atlases[0] !== null)
+  ) {
+    return obj as unknown as SpriteManifest;
+  }
+
+  // Fallback compatibility for `{ atlases: string[], atlasSizes: [w, h][] }`
+  if (Array.isArray(obj.atlasSizes) && obj.atlasSizes.length === obj.atlases.length) {
+    const atlases: SpriteAtlasInfo[] = obj.atlases.map((file, idx) => {
+      const sz = (obj.atlasSizes as unknown[])[idx];
+      const w = Array.isArray(sz) ? Number(sz[0]) || 0 : 0;
+      const h = Array.isArray(sz) ? Number(sz[1]) || 0 : 0;
+      return { file: String(file), w, h };
+    });
+    return {
+      version: obj.version,
+      atlases,
+      frames: obj.frames as Readonly<Record<string, SpriteFrameRect>>,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Fetch and validate `${baseUrl}/spells_manifest.json`.
+ * Returns `null` gracefully on network/HTTP/parse errors (never throws).
+ */
+export async function loadSpellSpriteManifest(
+  baseUrl = './sprites',
+  fetchFn: typeof fetch = globalThis.fetch,
+): Promise<SpriteManifest | null> {
+  if (typeof fetchFn !== 'function') {
+    return null;
+  }
+
+  try {
+    const cleanBase = normalizeBaseUrl(baseUrl);
+    const res = await fetchFn(`${cleanBase}/spells_manifest.json`);
+    if (!res.ok) {
+      return null;
+    }
+    const json: unknown = await res.json();
+    return normalizeSpriteManifest(json);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve the 1-based `SpelIcon.CEL` icon ID for a spell, applying TH4's dynamic
+ * `GetSpellIcon` (`0x020088C9`) subclass overrides for Summons (`#52..#54`) and Fury (`#22`).
+ */
+export function getSpellIconId(
+  spellId: number,
+  catalogs: GameCatalogs | null,
+  compositeSubclassId?: number,
+): number | null {
+  if (compositeSubclassId !== undefined) {
+    const summonMap = SUMMON_ICON_OVERRIDES[compositeSubclassId];
+    if (summonMap && summonMap[spellId] !== undefined) {
+      return summonMap[spellId]!;
+    }
+    if (spellId === 22) {
+      if (compositeSubclassId >= 8 && compositeSubclassId <= 13) {
+        return 100; // Concentration (caster subclasses 8..13)
+      }
+      if (compositeSubclassId === 15) {
+        return 211; // Battle Trance (Kensei)
+      }
+    }
+  }
+
+  const spell = catalogs?.classData.spells?.find((s) => s.id === spellId);
+  return typeof spell?.icon === 'number' && spell.icon > 0 ? spell.icon : null;
+}
+
+/**
+ * Resolve a 1-based TH4 spell icon ID against a loaded spell `SpriteManifest`.
+ * - `variant = 'blue'` (default): `ActBlue.trn` memorized spellbook icon (`"<icon>"`)
+ * - `variant = 'orange'`: `Orange.trn` staff/charge icon (`"o:<icon>"`, falling back to `"<icon>"`)
+ */
+export function resolveSpellSprite(
+  manifest: SpriteManifest | null,
+  iconId: number | null,
+  baseUrl = './sprites',
+  variant: SpellIconVariant = 'blue',
+): ResolvedSprite | null {
+  if (!manifest || iconId === null || !Number.isFinite(iconId)) {
+    return null;
+  }
+
+  const key = variant === 'orange' ? `o:${iconId}` : String(iconId);
+  let frame = manifest.frames[key];
+  if (!frame && variant === 'orange') {
+    frame = manifest.frames[String(iconId)];
+  }
+  if (!frame) {
+    return null;
+  }
+
+  const [atlasIdx, x, y, w, h] = frame;
+  const atlas = manifest.atlases[atlasIdx];
+  if (!atlas || w <= 0 || h <= 0 || atlas.w <= 0 || atlas.h <= 0) {
+    return null;
+  }
+
+  const cleanBase = normalizeBaseUrl(baseUrl);
+  return {
+    url: `${cleanBase}/${atlas.file}`,
+    x,
+    y,
+    w,
+    h,
+    atlasW: atlas.w,
+    atlasH: atlas.h,
+  };
+}

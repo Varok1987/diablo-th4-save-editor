@@ -25,14 +25,17 @@ import {
   getItemFootprintInGrid,
   getItemGridSize,
   getItemMagical,
+  getSpellIconId,
   identifyAllItemsInSave,
   isEmptyPkItem,
   loadCatalogs,
   loadSaveArchive,
+  loadSpellSpriteManifest,
   moveItemInGridContainer,
   pkItemToBytes,
   placeDraggedItemInContainer,
   repairAndRechargeAllInSave,
+  resolveSpellSprite,
   searchItemsInSave,
   setItemSockets,
   spawnItemIntoSave,
@@ -46,6 +49,7 @@ import type { GameCatalogs } from '@/types';
 const ROOT = resolve(__dirname, '..');
 const FIXTURE_SSV = resolve(ROOT, 'tests/fixtures/th4sp_0.ssv');
 const DATA_DIR = resolve(ROOT, 'public/data');
+const SPRITES_DIR = resolve(ROOT, 'public/sprites');
 
 function loadDiskCatalogs(): GameCatalogs {
   const readJson = (file: string) =>
@@ -772,5 +776,75 @@ describe('End-to-end TH4 .ssv Save Engine integration', () => {
     const restoredBow = save.hero.invBody[4]!;
     expect(restoredBow.iDurability).toBe(80);
     expect(restoredBow.iCharges).toBe(25);
+  });
+
+  it('resolves all 61 spells and subclass icon overrides in public/sprites/spells_manifest.json (blue + orange)', async () => {
+    const mockSpellFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      expect(url).toBe('./sprites/spells_manifest.json');
+      const body = readFileSync(resolve(SPRITES_DIR, 'spells_manifest.json'), 'utf-8');
+      return new Response(body, { status: 200 });
+    };
+
+    const manifest = await loadSpellSpriteManifest('./sprites', mockSpellFetch);
+    expect(manifest).not.toBeNull();
+    expect(manifest!.version).toBe('0.872');
+    expect(manifest!.atlases).toHaveLength(1);
+    expect(manifest!.atlases[0]!.file).toBe('spells.webp');
+
+    const spells = catalogs.classData.spells ?? [];
+    expect(spells).toHaveLength(61);
+
+    // Every single spell in classes.json must have a valid icon ID present in both blue and orange variants
+    for (const sp of spells) {
+      expect(typeof sp.icon).toBe('number');
+      expect(sp.icon!).toBeGreaterThan(0);
+      expect(typeof sp.element).toBe('number');
+
+      const baseIcon = getSpellIconId(sp.id, catalogs);
+      expect(baseIcon).toBe(sp.icon);
+
+      const blue = resolveSpellSprite(manifest, baseIcon, './sprites', 'blue');
+      const orange = resolveSpellSprite(manifest, baseIcon, './sprites', 'orange');
+      expect(blue).not.toBeNull();
+      expect(orange).not.toBeNull();
+      expect(blue!.url).toBe('./sprites/spells.webp');
+      expect(orange!.url).toBe('./sprites/spells.webp');
+      expect(blue!.w).toBe(56);
+      expect(blue!.h).toBe(56);
+      expect(orange!.w).toBe(56);
+      expect(orange!.h).toBe(56);
+      // Blue and orange frames must occupy distinct coordinates in spells.webp
+      expect(blue!.x !== orange!.x || blue!.y !== orange!.y).toBe(true);
+    }
+
+    // Verify dynamic GetSpellIcon (0x020088C9) subclass overrides & manifest presence
+    const overrideChecks: ReadonlyArray<readonly [number, number, number]> = [
+      // Demonologist (sub 10)
+      [52, 10, 177],
+      [53, 10, 79],
+      [54, 10, 164],
+      // Necromancer (sub 11)
+      [52, 11, 65],
+      [53, 11, 31],
+      [54, 11, 67],
+      // Beastmaster (sub 12)
+      [52, 12, 174],
+      [53, 12, 133],
+      [54, 12, 158],
+      // Fury (#22) -> Concentration (100) on Mage subclasses 8..13, Battle Trance (211) on Kensei (15)
+      [22, 8, 100],
+      [22, 13, 100],
+      [22, 15, 211],
+      // Standard Warrior (0) uses base Fury icon (34)
+      [22, 0, 34],
+    ];
+
+    for (const [spellId, subId, expectedIcon] of overrideChecks) {
+      const iconId = getSpellIconId(spellId, catalogs, subId);
+      expect(iconId).toBe(expectedIcon);
+      expect(resolveSpellSprite(manifest, iconId, './sprites', 'blue')).not.toBeNull();
+      expect(resolveSpellSprite(manifest, iconId, './sprites', 'orange')).not.toBeNull();
+    }
   });
 });

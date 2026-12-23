@@ -33,10 +33,12 @@ export { ItemSpawner, type ItemSpawnerProps } from './ItemSpawner';
 export {
   ItemSprite,
   PkItemSprite,
+  SpellSprite,
   SpriteProvider,
   useSpriteContext,
   type ItemSpriteProps,
   type PkItemSpriteProps,
+  type SpellSpriteProps,
   type SpriteContextValue,
   type SpriteProviderProps,
 } from './ItemSprite';

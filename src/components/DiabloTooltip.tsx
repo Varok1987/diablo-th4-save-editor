@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { ItemSprite, PkItemSprite, useSpriteContext } from '@/components/ItemSprite';
+import { ItemSprite, PkItemSprite, SpellSprite, useSpriteContext } from '@/components/ItemSprite';
 import { getGemBonusText } from '@/engine/catalog';
 import { describeItem } from '@/engine/itemDisplay';
 import { CREATE_INFO_FLAGS, MAX_GOLD_STACK_SANITIZER } from '@/engine/pkitem';
@@ -99,6 +99,11 @@ export function DiabloTooltip({
 
   const rarityMeta = ITEM_RARITY_META[info.rarity];
   const baseItem = catalogs?.itemById.get(item.wIndx) ?? null;
+  const itemSpellId = baseItem?.iSpell && baseItem.iSpell > 0 ? baseItem.iSpell : 0;
+  const spellEntry =
+    itemSpellId > 0
+      ? (catalogs?.classData.spells?.find((s) => s.id === itemSpellId) ?? null)
+      : null;
   const hasSprite = resolveSprite(manifest, getItemSpriteCurs(item, catalogs), baseUrl) !== null;
 
   const isUnidentified = !info.identified && !info.isGold && !info.isGem;
@@ -130,6 +135,7 @@ export function DiabloTooltip({
     Boolean(info.armorText) ||
     Boolean(info.durabilityText) ||
     item.iMaxCharges > 0 ||
+    itemSpellId > 0 ||
     Boolean(info.reqText) ||
     activeCraftAffixes.length > 0;
 
@@ -282,11 +288,39 @@ export function DiabloTooltip({
               </div>
             )}
 
-            {item.iMaxCharges > 0 && (
-              <div className="diablo-tooltip-stat text-rarity-magic">
-                Charges: {item.iCharges} / {item.iMaxCharges}
+            {item.iMaxCharges > 0 ? (
+              <div className="diablo-tooltip-stat flex items-center justify-center gap-1.5 text-rarity-magic">
+                {itemSpellId > 0 && (
+                  <SpellSprite
+                    spellId={itemSpellId}
+                    catalogs={catalogs}
+                    variant="orange"
+                    alt={spellEntry?.name ?? `Spell #${itemSpellId}`}
+                    className="h-5 w-5 shrink-0 rounded-[2px] border border-gold-dim/55"
+                  />
+                )}
+                <span>
+                  {spellEntry ? `${spellEntry.name} · ` : ''}
+                  Charges: {item.iCharges} / {item.iMaxCharges}
+                </span>
               </div>
-            )}
+            ) : itemSpellId > 0 ? (
+              <div className="diablo-tooltip-stat flex items-center justify-center gap-1.5 text-rarity-magic">
+                <SpellSprite
+                  spellId={itemSpellId}
+                  catalogs={catalogs}
+                  variant="blue"
+                  alt={spellEntry?.name ?? `Spell #${itemSpellId}`}
+                  className="h-5 w-5 shrink-0 rounded-[2px] border border-mana-bright/50"
+                />
+                <span>
+                  <span className="text-ash">Spell:</span>{' '}
+                  <span className="font-semibold text-parchment">
+                    {spellEntry?.name ?? `Spell #${itemSpellId}`}
+                  </span>
+                </span>
+              </div>
+            ) : null}
 
             {info.reqText && (
               <div className="diablo-tooltip-stat text-ash">Required: {info.reqText}</div>

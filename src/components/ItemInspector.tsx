@@ -18,7 +18,7 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react';
-import { PkItemSprite } from '@/components/ItemSprite';
+import { PkItemSprite, SpellSprite } from '@/components/ItemSprite';
 import { RarityBadge } from '@/components/RarityBadge';
 import { SocketEditor } from '@/components/SocketEditor';
 import { StonePanel } from '@/components/StonePanel';
@@ -186,6 +186,15 @@ export function ItemInspector({
   const baseItem = useMemo(
     () => (item && !isEmptyPkItem(item) ? (catalogs?.itemById.get(item.wIndx) ?? null) : null),
     [item, catalogs],
+  );
+
+  const itemSpellId = baseItem?.iSpell && baseItem.iSpell > 0 ? baseItem.iSpell : 0;
+  const spellEntry = useMemo(
+    () =>
+      itemSpellId > 0
+        ? (catalogs?.classData.spells?.find((s) => s.id === itemSpellId) ?? null)
+        : null,
+    [itemSpellId, catalogs],
   );
 
   const compatibleSlots = useMemo(
@@ -502,10 +511,12 @@ export function ItemInspector({
             info.reqText ||
             info.gemBonusWeapon ||
             info.gemBonusArmor ||
-            info.totalSockets > 0) && (
+            info.totalSockets > 0 ||
+            itemSpellId > 0 ||
+            item.iMaxCharges > 0) && (
             <>
               <hr className="gold-divider my-3" />
-              <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
                 {info.damageText && (
                   <span className="inline-flex items-center gap-1 text-parchment">
                     <Swords className="h-3.5 w-3.5 text-crimson-bright" aria-hidden="true" />
@@ -533,6 +544,32 @@ export function ItemInspector({
                     </strong>
                   </span>
                 )}
+                {itemSpellId > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 rounded border border-gold-dim/40 bg-obsidian/70 px-2 py-0.5 text-rarity-magic">
+                    <SpellSprite
+                      spellId={itemSpellId}
+                      catalogs={catalogs}
+                      variant={item.iMaxCharges > 0 ? 'orange' : 'blue'}
+                      alt={spellEntry?.name ?? `Spell #${itemSpellId}`}
+                      className="h-[22px] w-[22px] shrink-0 rounded-[2px] border border-gold-dim/60"
+                    />
+                    <span className="font-medium text-parchment">
+                      {spellEntry?.name ?? `Spell #${itemSpellId}`}
+                    </span>
+                    {item.iMaxCharges > 0 && (
+                      <span className="font-mono text-[11px] text-gold-bright">
+                        ({item.iCharges}/{item.iMaxCharges})
+                      </span>
+                    )}
+                  </span>
+                ) : item.iMaxCharges > 0 ? (
+                  <span className="inline-flex items-center gap-1 text-rarity-magic">
+                    Charges:{' '}
+                    <strong className="font-mono">
+                      {item.iCharges}/{item.iMaxCharges}
+                    </strong>
+                  </span>
+                ) : null}
                 {info.reqText && (
                   <span className="text-ash">
                     Req: <span className="font-mono text-parchment/90">{info.reqText}</span>
@@ -969,9 +1006,22 @@ export function ItemInspector({
             {/* Charges & Max Charges */}
             <div className="stone-inset rounded p-2.5 sm:col-span-2">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[11px] text-ash uppercase">
-                  Spell Charges (Cur / Max)
-                </span>
+                <div className="flex items-center gap-2">
+                  {itemSpellId > 0 && (
+                    <SpellSprite
+                      spellId={itemSpellId}
+                      catalogs={catalogs}
+                      variant={item.iMaxCharges > 0 ? 'orange' : 'blue'}
+                      alt={spellEntry?.name ?? `Spell #${itemSpellId}`}
+                      className="h-[22px] w-[22px] shrink-0 rounded-[2px] border border-gold-dim/60"
+                    />
+                  )}
+                  <span className="font-mono text-[11px] text-ash uppercase">
+                    {itemSpellId > 0 && spellEntry
+                      ? `${spellEntry.name} — Charges (Cur / Max)`
+                      : 'Spell Charges (Cur / Max)'}
+                  </span>
+                </div>
                 {item.iMaxCharges > 0 && item.iCharges < item.iMaxCharges && (
                   <button
                     type="button"
